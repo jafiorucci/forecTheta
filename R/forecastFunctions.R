@@ -3,25 +3,29 @@
 #' Statistical test for seasonal behavior
 #' @aliases seasonal_test
 #' @param y Object of time series class
-#' @param s_test If \code{"default"} time series is tested for statistically seasonal behaviour. If \code{"unit_root"}, then First a difference is taken if a unit root is detected.
+#' @param s_test If \code{"default"} time series is tested for statistically seasonal behaviour. If \code{"unit_root"}, difference before testing when KPSS rejects stationarity. TRUE forces and FALSE skips decomposition for frequencies of at least three.
 #' @return A logical result indicating whether or not seasonal behavior was detected.
 #' @references
 #' Fiorucci J.A., Pellegrini T.R., Louzada F., Petropoulos F., Koehler, A. (2016). Models for optimising the theta method and their relationship to state space models, International Journal of Forecasting, 32 (4), 1151–1161, <doi:10.1016/j.ijforecast.2016.02.005>.
 #' Assimakopoulos, V. and Nikolopoulos k. (2000). The theta model: a decomposition approach to forecasting. International Journal of Forecasting 16, 4, 521–530, <doi:10.1016/S0169-2070(00)00066-2>.
 #' @details
-#' By default, the 90\% significance seasonal Z-test, used by Assimakopoulos and Nikolopoulos (2000), is applied for quarterly and monthly time series.
+#' By default, the 10\% significance seasonal Z-test, used by Assimakopoulos and Nikolopoulos (2000), is applied for frequencies of at least three with at least two cycles.
 #' The possibility of first checking the unit root was included because it was pointed out that this test presents many flaws for time series with this characteristic (Fiorucci et al, 2016)).
 #' In this case, the KPSS test is performed with a significance level of 5\% and in the case of a unit root, then the series is differentiated before checking for seasonal behavior.
 #' @examples
 #' \donttest{
 #' seasonal_test(AirPassengers)
-#' seasonal_test(AirPassengers, "unit")
+#' seasonal_test(AirPassengers, "unit_root")
 #' }
 #' @export
 seasonal_test = function(y, s_test = c("default","unit_root")){
 
   fq = frequency(y)
 
+  if (fq >= 3 && length(y)<2*fq) {
+    if (isTRUE(s_test)) stop("Seasonal decomposition requires two complete cycles.")
+    return(FALSE)
+  }
   run_s_decomp = FALSE
   if( fq >= 3 ){
 
@@ -71,10 +75,6 @@ bootstrap_quantiles <- function( bs_series, level ){
   return( quantiles )
 }
 
-
-## par = c(ell0, alpha, theta)
-## s_type = c("additive","multiplicative","stl")
-## s_test = c("default","unit_root",TRUE, FALSE)
 
 twoTL <- function(y, h, level, s_type, s_test, par_ini, estimation, lower, upper,
                   opt.method, dynamic, xreg=NULL, lambda=NULL, nSample=10000, s=NULL,
@@ -172,11 +172,14 @@ twoTL <- function(y, h, level, s_type, s_test, par_ini, estimation, lower, upper
     ts(theta_restore(x, factors, state$multiply, lambda),
        start=end(original)+c(0,1), frequency=fq)
   }
-  values <- theta_restore(fitted$mu, season, state$multiply, NULL)
+  values <- theta_restore(fitted$mu, season, state$multiply, lambda)
   omega <- 1 - 1/par[3]
   terms <- c("ell0", "alpha", "theta", if (!is.null(xreg)) paste0("p", seq_len(ncol(xreg))))
   out <- list(
     states=list(state),
+    likelihood=list(n=length(scored), mse=mean(errors[scored]^2),
+                    df=1L + if (estimation) sum(upper>lower) else 0L),
+    convergence=if (estimation) opt$convergence else NA_integer_,
     method="Two Theta Lines Model", y=original, s_type=s_type, s_test=s_test,
     opt.method=if (estimation) opt.method else "none",
     par=matrix(par, ncol=1, dimnames=list(terms, "MLE"))
@@ -185,7 +188,7 @@ twoTL <- function(y, h, level, s_type, s_test, par_ini, estimation, lower, upper
   out$weights <- matrix(c(omega, 1-omega), ncol=1,
                         dimnames=list(c("omega_1","omega_2"), "Estimative"))
   out$fitted <- ts(values, start=start(original), frequency=fq)
-  out$residuals <- ts(theta_restore(y, season, state$multiply, NULL)-values, start=start(original), frequency=fq)
+  out$residuals <- ts(original-values, start=start(original), frequency=fq)
   out$mean <- future_series(point)
   # Preserve the name assigned by the original seasonal ts arithmetic.
   if (length(season) && h == 1L) names(out$mean) <- "s_forec"
@@ -215,6 +218,7 @@ dotm <- function(y, h=5, level=c(80,90,95),
                  lower=c(-1e+10, 0.1, 1.0), upper=c(1e+10, 0.99, 1e+10),
                  opt.method="Nelder-Mead", xreg=NULL, s=NULL ){
 
+  if (missing(par_ini) && !is.null(lambda)) par_ini[1] <- initial_level(y, lambda)
   out =  twoTL( y=y, h=h, level=level,
                 s_type=s_type, s_test=s_test, par_ini=par_ini,
                 estimation=estimation, lower=lower, upper=upper, opt.method=opt.method,
@@ -232,6 +236,7 @@ dstm <- function(y, h=5, level=c(80,90,95),
                  opt.method="Nelder-Mead", xreg=NULL,
                  s=NULL){
 
+  if (missing(par_ini) && !is.null(lambda)) par_ini[1] <- initial_level(y, lambda)
   out =  twoTL( y=y, h=h, level=level,
                 s_type=s_type, s_test=s_test,
                 par_ini=par_ini, estimation=estimation, standard=TRUE,
@@ -250,6 +255,7 @@ otm <- function(y, h=5, level=c(80,90,95),
                 lower=c(-1e+10, 0.1, 1.0), upper=c(1e+10, 0.99, 1e+10),
                 opt.method="Nelder-Mead", xreg=NULL, s=NULL){
 
+  if (missing(par_ini) && !is.null(lambda)) par_ini[1] <- initial_level(y, lambda)
   out = twoTL( y=y, h=h, level=level,
                s_type=s_type, s_test=s_test,
                par_ini=par_ini, estimation=estimation, lower=lower,
@@ -267,6 +273,7 @@ stm <- function(y, h=5, level=c(80,90,95),
                 lower=c(-1e+10, 0.1), upper=c(1e+10, 0.99),
                 opt.method="Nelder-Mead", xreg=NULL, s=NULL){
 
+  if (missing(par_ini) && !is.null(lambda)) par_ini[1] <- initial_level(y, lambda)
   out = twoTL( y=y, h=h, level=level,
                s_type=s_type, s_test=s_test,
                par_ini=par_ini, estimation=estimation, standard=TRUE,
@@ -296,9 +303,15 @@ bagged_twoTL <- function(y, h, level,
 
   nSample = 10000
   y_bagged = list(y)
+  theta_horizon(num_bootstrap)
   if(num_bootstrap > 1 ){
-    y_bagged = bld.mbb.bootstrap(y, num=num_bootstrap)
-    nSample = max( nSample %/% num_bootstrap, 1)
+
+    if (!is.null(bs_bootstrap)) {
+      theta_horizon(bs_bootstrap)
+      if (bs_bootstrap>length(y)) stop("Block size exceeds series length.")
+    }
+    y_bagged = bld.mbb.bootstrap(y, num=num_bootstrap, block_size=bs_bootstrap)
+    nSample = max(ceiling(nSample/num_bootstrap), 2L)
   }
 
   if(num_bootstrap>1 && is.null(level)){level=c(80,90,95);} ## important for running bagging
@@ -337,6 +350,7 @@ bagged_twoTL <- function(y, h, level,
   bs_st_median = ts(bs_st_median, start=start(out$mean), frequency = frequency(y))
 
   out$states <- lapply(models,function(m) m$states[[1]])
+  out$likelihood <- NULL
   out$mean = bs_st_mean
   out$median =  bs_st_median
 
@@ -364,6 +378,7 @@ bagged_dotm <- function(y, h=5, level=c(80,90,95),
                  lower=c(-1e+10, 0.1, 1.0), upper=c(1e+10, 0.99, 1e+10),
                  opt.method="Nelder-Mead" ){
 
+  if (missing(par_ini) && !is.null(lambda)) par_ini[1] <- initial_level(y, lambda)
   out =  bagged_twoTL( y=y, h=h, level=level,
                        num_bootstrap = num_bootstrap, bs_bootstrap = bs_bootstrap,
                        s_type=s_type, s_test=s_test, par_ini=par_ini,
@@ -384,6 +399,7 @@ bagged_dstm <- function(y, h=5, level=c(80,90,95),
                  lower=c(-1e+10, 0.1), upper=c(1e+10, 0.99),
                  opt.method="Nelder-Mead"){
 
+  if (missing(par_ini) && !is.null(lambda)) par_ini[1] <- initial_level(y, lambda)
   out =  bagged_twoTL( y=y, h=h, level=level,
                        num_bootstrap = num_bootstrap, bs_bootstrap = bs_bootstrap,
                        s_type=s_type, s_test=s_test, par_ini=par_ini, standard=TRUE,
@@ -407,6 +423,7 @@ bagged_otm <- function(y, h=5, level=c(80,90,95),
                 lower=c(-1e+10, 0.1, 1.0), upper=c(1e+10, 0.99, 1e+10),
                 opt.method="Nelder-Mead"){
 
+  if (missing(par_ini) && !is.null(lambda)) par_ini[1] <- initial_level(y, lambda)
   out = bagged_twoTL( y=y, h=h, level=level,
                       num_bootstrap = num_bootstrap, bs_bootstrap = bs_bootstrap,
                       s_type=s_type, s_test=s_test,
@@ -428,6 +445,7 @@ bagged_stm <- function(y, h=5, level=c(80,90,95),
                 lower=c(-1e+10, 0.1), upper=c(1e+10, 0.99),
                 opt.method="Nelder-Mead"){
 
+  if (missing(par_ini) && !is.null(lambda)) par_ini[1] <- initial_level(y, lambda)
   out = bagged_twoTL( y=y, h=h, level=level,
                       num_bootstrap = num_bootstrap, bs_bootstrap = bs_bootstrap,
                       s_type=s_type, s_test=s_test,
@@ -652,11 +670,11 @@ stheta <- function (y, h=5, s_type="multiplicative", s_test="default", s=NULL)
 
 	x=y
 
-	#### seasonal test and decomposition ###
+  #### seasonal test and decomposition ###
 	run_s_decomp = seasonal_test(y, s_test)
 
 	if( fq < 3 ){
-	  s_type="None";s_type="None";
+	  s_type="None";
 	}
 
 	if( run_s_decomp ){
@@ -689,6 +707,7 @@ stheta <- function (y, h=5, s_type="multiplicative", s_test="default", s=NULL)
 	out = stm(y=x, h=h, level=NULL, s_type=s_type, s_test=s_test,
 	          par_ini=c(X$par[1]/2, X$par[2]), estimation=FALSE)
 
+  out$likelihood <- NULL
 	out$method = 'Standard Theta Method (STheta)'
 	out$opt.method = 'Nelder-Mead'
 	out$par = as.matrix(c(out$par[1]*2, out$par[2]))
@@ -779,17 +798,15 @@ summary.thetaModel <- function(object,...){
 	n = length(object$y)
 	out$sigma = sd(object$residuals[3:n])
 
-	np = length(object$par)
-	logLikelihoood = -0.5*n*( log(out$sigma^2) + 1 + log(2*pi) )
-	aic = -2*logLikelihoood + 2*np
-	aicc = aic + 2*np*(np+1)/(n-np-1)
-	bic = -2*logLikelihoood + log(n)*np
-
-	ic = matrix(c(aic,aicc,bic), nrow=3, ncol=1)
-	rownames(ic) = c('AIC','AICc','BIC')
-	colnames(ic) = 'Estimative'
-
-	out$informationCriterions = ic
+  if (!is.null(object$likelihood)) {
+    ll <- stats::logLik(object)
+    np <- attr(ll,"df")
+    n <- attr(ll,"nobs")
+    aic <- -2*as.numeric(ll) + 2*np
+    aicc <- if(n>np+1) aic + 2*np*(np+1)/(n-np-1) else NA_real_
+    out$informationCriterions <- cbind(Estimate=c(AIC=aic,AICc=aicc,
+                                BIC=-2*as.numeric(ll)+log(n)*np))
+  }
 
 	out$tests = object$tests
 
@@ -819,8 +836,10 @@ print.summ <- function(x,...){
 	cat("\nForecasting points and prediction intervals\n")
 	print(x$statistics)
 
-	cat("\nInformation Criterions\n")
-	print(x$informationCriterions)
+  if (!is.null(x$informationCriterions)) {
+    cat("\nConditional information criteria (working scale)\n")
+    print(x$informationCriterions)
+  }
 
 	#if(x$tests[1,1] < 0.02){cat("\nWarning: According with the Teraesvirta Neural Network test with 98% of confidence, the unseasoned time series is not linearity in mean. This model may not be adequate.\n")}
 	# if( is.null( x$num_bootstrap) ) {
@@ -860,5 +879,3 @@ plot.thetaModel <- function(x, ylim=NULL, xlim=NULL, ylab=NULL, xlab=NULL, main=
 
 	points(x$mean, type = "l", col="blue", lwd=3)
 }
-
-

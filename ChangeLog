@@ -1,3 +1,19 @@
+Version 3.0.6 (15 Dec 2026)
+  * Add forecast, accuracy, simulation, likelihood and tidy methods, plus
+    a vignette on evaluating forecasts on held-out observations.
+  * Use the conditional likelihood for information criteria. Exclude fixed
+    theta from the parameter count and retain n observations for static
+    models and n - 2 for dynamic models.
+  * Pass bs_bootstrap to the block bootstrap and pool at least 10,000 paths.
+  * Initialise the default level on the Box-Cox scale when applicable and
+    return fitted values and residuals on the original scale.
+  * Evaluate intervals against held-out observations and scale MSIS using
+    seasonal differences from the training series.
+  * Check for two complete cycles before seasonal decomposition.
+  * Import dependencies explicitly. To use forecast, tseries or foreach
+    functions directly, attach the package or use qualified calls.
+  * Require R >= 4.1.0 and forecast >= 9.0.1.
+
 Version 3.0.5 (15 Dec 2026)
   * Refactor twoTL() to share theta_ssm() across fitting, forecasting and
     simulation. Keep static trends fixed and update dynamic slopes using

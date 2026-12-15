@@ -1,0 +1,82 @@
+---
+title: "Checking Theta forecasts on unseen months"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Checking Theta forecasts on unseen months}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+## Define the decision before fitting
+
+Suppose the last two years of monthly passenger counts are unknown. We
+want forecasts for those 24 dates. Keep the observations separate so that
+neither the seasonal test nor the calculation of the Box-Cox power sees them.
+
+```{r}
+library(forecTheta)
+library(forecast)
+set.seed(12345)
+train <- window(AirPassengers, end = c(1958, 12))
+actual <- window(AirPassengers, start = c(1959, 1))
+h <- length(actual)
+plot(train)
+seasonal_test(train)
+```
+
+The swings grow with the level. Compare a raw dynamic model with the same
+model after a power transformation. Force seasonal adjustment for both
+to isolate the transformation. A standard fixed-trend fit is a useful
+reference when the history is short.
+
+```{r}
+base <- stm(train, h = h, level = 80, s_test = TRUE)
+raw <- dotm(train, h = h, level = 80, s_test = TRUE)
+power <- dotm(train, h = h, level = 80, s_test = TRUE, lambda = "auto")
+coef(power)
+power$convergence
+power$tests
+acf(residuals(power))
+```
+
+Inspect remaining dependence and check convergence before interpreting
+the results. A large theta has little effect on the multiplier once
+1/theta is small. Try different feasible starts on training windows if
+the optimizer is unstable.
+
+## Compare on the same dates
+
+```{r}
+score <- function(m) {
+  lo <- m$lower[, 1]
+  hi <- m$upper[, 1]
+  c(MAE = mean(abs(actual - m$mean)),
+    coverage = mean(actual >= lo & actual <= hi),
+    width = mean(hi - lo),
+    MSIS = PI_eval(train, actual, lo, hi, name = "MSIS", alpha = .2))
+}
+round(rbind(STM = score(base), DOTM = score(raw), BoxCox = score(power)), 3)
+accuracy(power, actual)
+plot(power)
+points(actual, col = "firebrick")
+```
+
+A wider interval can cover more observations. MSIS also charges for this
+extra width and for the distance of observations outside the bounds.
+Each month changes observed coverage by about four percentage points.
+Repeat the exercise at several origins before choosing a production model.
+
+## Forecast after observing the holdout
+
+With the observations through 1960 available, refit on the full series.
+Changing only the horizon subsequently uses the stored states. A simulated
+path represents one possible continuation of this fit.
+
+```{r}
+final <- dotm(AirPassengers, lambda = "auto", h = 6)
+forecast(final, h = 12, level = 90)
+simulate(final, nsim = 12, seed = 7)
+generics::tidy(final)
+generics::glance(final)
+head(generics::augment(final))
+```

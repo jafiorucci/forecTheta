@@ -1,15 +1,3 @@
-theta_levels <- function(level) {
-  if (!is.null(level) && (!length(level) || any(!is.finite(level) | level<=0 | level>=100)))
-    stop("Specify interval levels between 0 and 100.")
-  sort(unique(level))
-}
-
-theta_horizon <- function(h) {
-  if (!is.numeric(h) || length(h)!=1L || !is.finite(h) || h<1 || h!=floor(h))
-    stop("Expected a positive integer horizon.")
-  h
-}
-
 # Fiorucci et al. (2016), equations 11-20. Work on the adjusted scale.
 # With y, return one-step fits and the terminal state. Otherwise continue
 # from that state, deterministically or with one simulated path per column.

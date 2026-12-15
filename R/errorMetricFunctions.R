@@ -34,46 +34,19 @@ errorMetric <- function(obs, forec, type="sAPE", statistic="M"){
 
 #########################################################################################################################
 
-PI_eval <- function(obs, forec, lower_bounds, upper_bounds, name = c("MSIS", "ACD"), alpha = .05){
-
-  if( !any(name==c("MSIS", "ACD")) ) stop("Error in Prediction Interval (PI) evaluation function: this error metric is not implemented.")
-  if( !any( (alpha < 1) && (alpha > 0) ) ) stop("Error in Prediction Interval (PI) evaluation function: alpha parameter should be greater than 0 and less than 1")
-
-  obs <- if (is.ts(obs)) obs else as.ts(obs)
-  forec <- if (is.ts(forec)) forec else as.ts(forec)
-  lower_bounds <- if (is.ts(lower_bounds)) lower_bounds else as.ts(lower_bounds)
-  upper_bounds <- if (is.ts(upper_bounds)) upper_bounds else as.ts(upper_bounds)
-
-  if(name == "MSIS"){
-
-    snaive_forecast <- snaive(obs, h = length(forec))$mean
-    scale <- mean(
-      abs(
-        as.numeric(snaive_forecast) - as.numeric(forec)
-      )
-    )
-
-    interval_score <- mean(
-      as.numeric((upper_bounds - lower_bounds)) +
-        (2 / alpha) * as.numeric((lower_bounds - forec)) * as.numeric((forec < lower_bounds)) +
-        (2 / alpha) * as.numeric((forec - upper_bounds)) * as.numeric((forec > upper_bounds))
-    )
-
-    value = interval_score / scale
-
-  }
-
-  if(name == "ACD"){
-    coverage_rate = mean(
-      as.numeric((forec >= lower_bounds)) & as.numeric((forec <= upper_bounds))
-    )
-
-    value = abs(
-      coverage_rate - (1 - alpha)
-    )
-
-  }
-
-  return( value )
-
+PI_eval <- function(obs, forec, lower_bounds, upper_bounds,
+                    name = c("MSIS", "ACD"), alpha = .05) {
+  name <- match.arg(name)
+  if (length(alpha)!=1L || !is.finite(alpha) || alpha<=0 || alpha>=1)
+    stop("alpha must be between 0 and 1.")
+  y <- as.numeric(forec)
+  lo <- as.numeric(lower_bounds)
+  hi <- as.numeric(upper_bounds)
+  if (!length(y) || length(lo)!=length(y) || length(hi)!=length(y) ||
+      any(!is.finite(c(lo,hi,y))) || any(lo>hi))
+    stop("Use matching finite observations and ordered interval bounds.")
+  if (name=="ACD") return(abs(mean(y>=lo & y<=hi)-(1-alpha)))
+  scale <- mean(abs(diff(as.numeric(obs),lag=frequency(obs))))
+  if (!is.finite(scale) || scale<=0) stop("Undefined seasonal naive scale.")
+  mean(hi-lo+2/alpha*(pmax(lo-y,0)+pmax(y-hi,0)))/scale
 }

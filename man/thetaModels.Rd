@@ -59,7 +59,7 @@ stheta(y, h=5, s_type="multiplicative", s_test="default", s=NULL)
 		If \code{TRUE}, seasonal decomposition is used.
 		If \code{FALSE}, seasonal decomposition is not used.
 		If \code{default}, the time series is tested for statistically seasonal behaviour.
-		If \code{uni_root}, then first a difference is taken if a unit root is detected.
+		If \code{unit_root}, then first a difference is taken if a unit root is detected.
 	}
 	\item{lambda}{
 	Parameter for Box-Cox transformation (\code{forecast::BoxCox} is considered).
@@ -68,10 +68,11 @@ stheta(y, h=5, s_type="multiplicative", s_test="default", s=NULL)
 	Furthermore, \code{lambda=0} corresponds to the logarithmic transformation, which can be used to get strictly positive forecasts.
 	}
 	\item{par_ini}{
+    For transformed fits, omitting this argument initializes the level at half the first transformed value. An explicit vector is used as supplied.
 		Vector of initialization for \code{(ell, alpha, theta)} parameters.
 	}
 	\item{estimation}{
-		If \code{TRUE}, the \code{optim()} function is consider for compute the minimum square estimator of parameters.
+		If \code{TRUE}, estimate the parameters by least squares using \code{optim()}.
 		If \code{FALSE}, the models/methods are computed for \code{par_ini} values.
 	}
 	\item{lower}{
@@ -85,7 +86,7 @@ stheta(y, h=5, s_type="multiplicative", s_test="default", s=NULL)
 		Choose one among \code{'Nelder-Mead', 'L-BFGS-B', 'SANN'}.
 	}
 	\item{xreg}{
-		A matrix with the regressor variables including the out-of-sample data.
+		Numeric matrix with length(y) + h rows. Supply the training rows followed by known future values. Coefficients are estimated jointly by least squares on the transformed, seasonally adjusted scale.
 	}
 	\item{s}{
 		The argument \code{s} is deprecated and has been replaced by \code{s_type} and \code{s_test} for improved functionality and clarity. While \code{s} is still supported in this version for backward compatibility, it may be removed in future releases. Users are strongly encouraged to update their code accordingly.
@@ -94,9 +95,12 @@ stheta(y, h=5, s_type="multiplicative", s_test="default", s=NULL)
 }
 \details{
 STM and DSTM fix \eqn{\theta = 2}. The returned coefficients include this
-fixed value, but it is excluded from optimisation.
+fixed value, but it is excluded from optimisation and the parameter count
+for information criteria. OTM and DOTM estimate \eqn{\theta} by default.
 
-  By default, the 90\% significance seasonal Z-test, used by Assimakopoulos and Nikolopoulos (2000), is applied for quarterly and monthly time series. The possibility of first checking the unit root was included because it was pointed out that this test presents many flaws for time series with this characteristic (Fiorucci et al, 2016). In this case, the KPSS test is performed with a significance level of 5\% and in the case of a unit root, then the series is differentiated before checking for seasonal behavior.
+  By default, the 10\% significance seasonal Z-test, used by Assimakopoulos and Nikolopoulos (2000), is applied for frequencies of at least three with two or more cycles. The possibility of first checking the unit root was included because it was pointed out that this test presents many flaws for time series with this characteristic (Fiorucci et al, 2016). In this case, the KPSS test is performed with a significance level of 5\% and in the case of a unit root, then the series is differentiated before checking for seasonal behavior.
+
+Nelder-Mead and SANN penalize infeasible proposals. L-BFGS-B uses explicit bounds. Check convergence and refit from different feasible initial values near boundaries. The default alpha range is 0.1 to 0.99. See \code{\link{thetaMethods}} for simulation and diagnostics.
 
 For details of each model see Fiorucci et al, 2016.
 If you are looking for the methods presented in the arXiv paper (Fiorucci et al, 2015), see \code{\link[forecTheta]{otm.arxiv}} function.
@@ -134,6 +138,7 @@ This version allows bagging to be used in conjunction with these models, see \co
 }
 
 \seealso{
+	\code{\link{thetaMethods}},
 	\code{\link[forecTheta]{forecTheta-package}},
 	\code{\link[forecTheta]{bagged_dotm}},
 	\code{\link[forecTheta]{bagged_dstm}},
@@ -143,6 +148,8 @@ This version allows bagging to be used in conjunction with these models, see \co
 }
 
 \examples{
+
+# For a worked example of all S3 methods, run example("thetaMethods").
 
 y1 = 2+ 0.15*(1:20) + rnorm(20)
 y2 = y1[20]+ 0.3*(1:30) + rnorm(30)

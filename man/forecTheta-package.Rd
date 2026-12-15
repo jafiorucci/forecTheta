@@ -14,7 +14,7 @@ This package provides functions for forecasting univariate time series using sev
 	\tabular{ll}{
 		Package: \tab forecTheta\cr
 		Type: \tab Package\cr
-		Version: \tab 3.0.5\cr
+		Version: \tab 3.0.6\cr
 		Date: \tab 2026-12-15\cr
 		License: \tab GPL (>=2.0) \cr
 	}

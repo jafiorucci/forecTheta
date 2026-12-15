@@ -9,7 +9,7 @@ seasonal_test(y, s_test = c("default", "unit_root"))
 \arguments{
 \item{y}{Object of time series class}
 
-\item{s_test}{If \code{"default"} time series is tested for statistically seasonal behaviour. If \code{"unit_root"}, then First a difference is taken if a unit root is detected.}
+\item{s_test}{If \code{"default"} time series is tested for statistically seasonal behaviour. If \code{"unit_root"}, difference before testing when KPSS rejects stationarity. TRUE forces and FALSE skips decomposition for frequencies of at least three.}
 }
 \value{
 A logical result indicating whether or not seasonal behavior was detected.
@@ -18,13 +18,13 @@ A logical result indicating whether or not seasonal behavior was detected.
 Statistical test for seasonal behavior
 }
 \details{
-By default, the 90% significance seasonal Z-test, used by Assimakopoulos and Nikolopoulos (2000), is applied for quarterly and monthly time series.
-The possibility of first checking the unit root was included because it was pointed out that this test presents many flaws for time series with this characteristic (Fiorucci et al, 2016)). In this case, the KPSS test is performed with a significance level of 5% and in the case of a unit root, then the series is differentiated before checking for seasonal behavior.
+By default, the 10\% significance seasonal Z-test, used by Assimakopoulos and Nikolopoulos (2000), is applied for frequencies of at least three with at least two cycles.
+The possibility of first checking the unit root was included because it was pointed out that this test presents many flaws for time series with this characteristic (Fiorucci et al, 2016)). In this case, the KPSS test is performed with a significance level of 5\% and in the case of a unit root, then the series is differentiated before checking for seasonal behavior.
 }
 \examples{
 \donttest{
 seasonal_test(AirPassengers)
-seasonal_test(AirPassengers, "unit")
+seasonal_test(AirPassengers, "unit_root")
 }
 }
 \references{

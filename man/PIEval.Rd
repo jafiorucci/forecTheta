@@ -9,10 +9,10 @@ PI_eval(obs, forec, lower_bounds, upper_bounds, name = c("MSIS", "ACD"), alpha =
 }
 \arguments{
   \item{obs}{
-    Observed time series values.
+    Training series used to scale MSIS.
   }
   \item{forec}{
-    Forecasted values corresponding to the observed data.
+    Actual observations in the forecast period, in horizon order. The historical argument name is retained for compatibility.
   }
   \item{lower_bounds}{
     Lower bounds of the prediction interval.
@@ -58,18 +58,20 @@ Jose Augusto Fiorucci, Francisco Louzada, Igor De Oliveira Barros Faluhelyi.
 y1 <- 2 + 0.15 * (1:20) + rnorm(20)
 y2 <- y1[20] + 0.3 * (1:30) + rnorm(30)
 y <- as.ts(c(y1, y2))
-out <- dotm(y, h = 10)
+train <- window(y, end = 40)
+test <- window(y, start = 41)
+out <- dotm(train, h = 10)
 
 # MSIS metric
 PI_eval(
-  obs = y, forec = out$mean,
+  obs = train, forec = test,
   lower_bounds = out$lower[, 3], upper_bounds = out$upper[, 3],
   name = "MSIS", alpha = 0.05
 )
 
 # ACD metric
 PI_eval(
-  obs = y, forec = out$mean,
+  obs = train, forec = test,
   lower_bounds = out$lower[, 3], upper_bounds = out$upper[, 3],
   name = "ACD", alpha = 0.05
 )

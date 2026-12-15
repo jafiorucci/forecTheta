@@ -8,6 +8,7 @@ test_that("dynamic states agree with expanding least squares", {
     expect_equal(fit$state$avg, mean(y[t]))
   }
 })
+
 test_that("simulation and projection obey the same state equations", {
   y <- ts(c(10, 12, 11, 15, 14, 18, 17, 21, 20, 23))
   # Reference forecasts from direct OLS trend fits with zero future noise.
@@ -22,12 +23,12 @@ test_that("simulation and projection obey the same state equations", {
     expect_equal(theta_ssm(state, h=4, draws=3), matrix(as.numeric(fit$mean), 4, 3))
   }
 })
+
 test_that("static paths propagate earlier innovations only through the level", {
   fit <- otm(AirPassengers, h=4, level=NULL, s_test=FALSE,
              par_ini=c(5,.4,2), estimation=FALSE)
   set.seed(2026)
   e <- rnorm(4, sd=fit$states[[1]]$sd)
   expected <- as.numeric(fit$mean) + e + .4*c(0,cumsum(e)[1:3])
-  set.seed(2026)
-  expect_equal(as.numeric(theta_ssm(fit$states[[1]], 4, draws=1)), expected)
+  expect_equal(as.numeric(simulate(fit, 4, seed=2026)), expected)
 })

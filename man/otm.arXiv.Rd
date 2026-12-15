@@ -85,7 +85,7 @@
 	If \code{theta = 1} the \code{tLineExtrapModel} method is computed;
 	If \code{theta = 2} so the Standard Theta Method of Assimakopoulos and Nikolopoulos (2000) is computed.
 
-	By default (\code{s=NULL}), the 90\% significance seasonal Z-test, used by Assimakopoulos and Nikolopoulos (2000), is applied for quarterly and monthly time series.
+	By default (\code{s=NULL}), the 10\% significance seasonal Z-test, used by Assimakopoulos and Nikolopoulos (2000), is applied for quarterly and monthly time series.
 }
 \value{
 	An list containing the elements:

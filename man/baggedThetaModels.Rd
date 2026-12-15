@@ -51,7 +51,7 @@ bagged_stm(y, h=5, level=c(80,90,95), num_bootstrap = 100, bs_bootstrap = NULL,
     Number of bootstrap samples to be considered in the forecast (\code{num} argument of the \code{forecast::bld.mbb.bootstrap} function).
 	}
 	\item{bs_bootstrap}{
-    Block size for bootstrap samples to be considered in the forecast (\code{block_size} argument of the \code{forecast::bld.mbb.bootstrap} function). Used only if \code{num_bootstrap >= 1}.
+    Block size for bootstrap samples to be considered in the forecast (\code{block_size} argument of the \code{forecast::bld.mbb.bootstrap} function). Used only if \code{num_bootstrap > 1}.
 	}
 	\item{s_type}{
 	  Use \code{"multiplicative"} for the classic multiplicative seasonal decomposition,
@@ -62,7 +62,7 @@ bagged_stm(y, h=5, level=c(80,90,95), num_bootstrap = 100, bs_bootstrap = NULL,
 		If \code{TRUE}, seasonal decomposition is used.
 		If \code{FALSE}, seasonal decomposition is not used.
 		If \code{default}, the time series is tested for statistically seasonal behaviour.
-		If \code{uni_root}, then first a difference is taken if a unit root is detected.
+		If \code{unit_root}, then first a difference is taken if a unit root is detected.
 	}
 	\item{lambda}{
 	Parameter for Box-Cox transformation (\code{forecast::BoxCox} is considered).
@@ -71,10 +71,11 @@ bagged_stm(y, h=5, level=c(80,90,95), num_bootstrap = 100, bs_bootstrap = NULL,
 	Furthermore, \code{lambda=0} corresponds to the logarithmic transformation, which can be used to get strictly positive forecasts.
 	}
 	\item{par_ini}{
+    For transformed fits, omitting this argument initializes the level at half the first transformed value. An explicit vector is used as supplied.
 		Vector of initialization for \code{(ell, alpha, theta)} parameters.
 	}
 	\item{estimation}{
-		If \code{TRUE}, the \code{optim()} function is consider for compute the minimum square estimator of parameters.
+		If \code{TRUE}, estimate the parameters by least squares using \code{optim()}.
 		If \code{FALSE}, the models/methods are computed for \code{par_ini} values.
 	}
 	\item{lower}{
@@ -99,7 +100,7 @@ This version allows bagging to be used in conjunction with the models DOTM, DSTM
 
 If \code{num_bootstrap > 1}, then the bagged series are extrapolated through simulation. In the end, point forecasts are calculated as the mean (\code{$mean}) or the median (\code{$median}) of these series, while interval forecasts are computed based on quantiles. To ensure a substantial number of simulations, each bagged series can be extrapolated multiple times through simulation, aiming for a total simulation volume of at least 10,000 series.
 
-By default, the 90\% significance seasonal Z-test, used by Assimakopoulos and Nikolopoulos (2000), is applied for quarterly and monthly time series. The possibility of first checking the unit root was included because it was pointed out that this test presents many flaws for time series with this characteristic (Fiorucci et al, 2016). In this case, the KPSS test is performed with a significance level of 5\% and in the case of a unit root, then the series is differentiated before checking for seasonal behavior.
+By default, the 10\% significance seasonal Z-test, used by Assimakopoulos and Nikolopoulos (2000), is applied for frequencies of at least three with two or more cycles. The possibility of first checking the unit root was included because it was pointed out that this test presents many flaws for time series with this characteristic (Fiorucci et al, 2016). In this case, the KPSS test is performed with a significance level of 5\% and in the case of a unit root, then the series is differentiated before checking for seasonal behavior.
 
 }
 \value{
@@ -133,6 +134,7 @@ Fiorucci J.A., Pellegrini T.R., Louzada F., Petropoulos F., Koehler, A. (2016). 
 }
 
 \seealso{
+\code{\link{thetaMethods}},
 \code{\link[forecTheta]{forecTheta-package}}, \code{\link[forecTheta]{dotm}},
 \code{\link[forecTheta]{dstm}}, \code{\link[forecTheta]{otm}},
 \code{\link[forecTheta]{stm}}
