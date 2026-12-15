@@ -76,327 +76,131 @@ bootstrap_quantiles <- function( bs_series, level ){
 ## s_type = c("additive","multiplicative","stl")
 ## s_test = c("default","unit_root",TRUE, FALSE)
 
-twoTL <- function(y, h, level,
-                  s_type, ## s_type = c("additive","multiplicative","stl")
-                  s_test, ## s_test = c("default","unit_root",TRUE, FALSE)
-                  par_ini, estimation, lower, upper, opt.method, dynamic, xreg=NULL,
-                  lambda=NULL,   ## parameter of Box-Cox transformation,
-                  nSample=10000,   ## used to compute bootstrap prediction intervals,
-                  s = NULL  ## deprecated argument
-                  )
-  {
+twoTL <- function(y, h, level, s_type, s_test, par_ini, estimation, lower, upper,
+                  opt.method, dynamic, xreg=NULL, lambda=NULL, nSample=10000, s=NULL,
+                  standard=FALSE) {
+  if (!is.ts(y)) stop("ERROR in twoTL function: y must be an object of time series class.")
+  theta_horizon(h)
+  level <- theta_levels(level)
+  if (!opt.method %in% c("Nelder-Mead", "L-BFGS-B", "SANN"))
+    stop("Unknown optimisation method.")
+  if (is.logical(s)) s_test <- s
+  if (identical(s, "additive")) s_type <- s
 
-	if(!is.ts(y)){ stop("ERROR in twoTL function: y must be an object of time series class."); }
-	if(!is.numeric(h)){	stop("ERROR in twoTL function: h must be a positive integer number.");}
-	if( any(par_ini < lower) ||  any(par_ini > upper) ){stop("ERROR in twoTL function: par_ini out of range.");}
-
-  # Conversion of deprecated argument to new arguments.
-  if(!is.null(s)){
-    if(is.logical(s)){
-      s_test = s
-    }else{
-      if (s == "additive"){
-        s_type = "additive"
-      }
+  original <- y
+  n <- length(y)
+  fq <- frequency(y)
+  if (!is.null(lambda)) {
+    if (lambda == "auto") lambda <- BoxCox.lambda(y, lower=0, upper=1)
+    y <- BoxCox(y, lambda)
+  }
+  npar <- if (standard) 2L else 3L
+  if (!is.null(xreg)) {
+    xreg <- as.matrix(xreg)
+    if (nrow(xreg) != n+h) stop("xreg must have length(y) + h rows.")
+    extend <- function(x, default) {
+      if (length(x) == npar) x <- c(x, rep(default, ncol(xreg)))
+      if (length(x) != npar+ncol(xreg)) stop("Wrong parameter vector length for xreg.")
+      x
     }
+    par_ini <- extend(par_ini, 0)
+    lower <- extend(lower, -1e100)
+    upper <- extend(upper, 1e100)
+  }
+  if (length(par_ini)!=length(lower) || length(lower)!=length(upper) ||
+      any(par_ini < lower) || any(par_ini > upper)) stop("par_ini out of range")
+
+  season <- NULL
+  if (fq < 3) s_type <- "None"
+  if (seasonal_test(y, s_test)) {
+    s_type <- match.arg(s_type, c("additive", "multiplicative", "stl"))
+    season <- if (s_type == "stl") mstl(y)[,3] else decompose(y, type=s_type)$seasonal
+    y <- if (s_type == "multiplicative") y/season else y-season
+  }
+  nonlinear <- terasvirta.test(y)$p.value
+  # The static trend is fitted before removing the regression contribution.
+  B <- 6*(2*mean(seq_len(n)*y) - (1+n)*mean(y))/(n^2-1)
+  A <- mean(y) - (n+1)*B/2
+  response <- as.numeric(y)
+  scale <- mean(abs(y))
+  scored <- if (dynamic) 3:n else seq_len(n)
+  # Keep theta out of optim() for STM and DSTM, but retain the common state layout.
+  full_par <- function(p) if (standard) append(p, 2, after=2L) else p
+  fit <- function(par) {
+    state <- list(n=n, alpha=par[2], theta=par[3], dynamic=dynamic,
+                  A=A, B=B, ell=par[1])
+    reg <- if (is.null(xreg)) 0 else as.numeric(xreg %*% par[-(1:3)])[seq_len(n)]
+    ans <- theta_ssm(state, y=response-reg)
+    ans$mu <- ans$mu + reg
+    ans
+  }
+  sse <- function(par) {
+    if (any(par < lower) || any(par > upper)) return(1e300)
+    errors <- (response - fit(full_par(par))$mu)/scale
+    sum(errors[scored]^2)
+  }
+  par <- par_ini
+  if (estimation) {
+    opt <- if (opt.method == "L-BFGS-B")
+      optim(par_ini, sse, method=opt.method, lower=lower, upper=upper)
+    else optim(par_ini, sse, method=opt.method)
+    par <- opt$par
   }
 
-	n = length(y)
-	fq = frequency(y)
-	time_y = time(y)
+  par <- full_par(par)
+  fitted <- fit(par)
+  errors <- y - fitted$mu
+  normality <- shapiro.test(errors[tail(3:n, 4999)])$p.value
+  state <- fitted$state
+  state$sd <- sd(errors[3:n])
+  state$beta <- par[-(1:3)]
+  state["future"] <- list(if (!is.null(xreg)) xreg[-seq_len(n), , drop=FALSE])
 
-	if(!is.null(lambda)){
-	  if(lambda == "auto"){
-	    lambda = BoxCox.lambda(y, lower=0, upper=1)
-	  }
-	  y = BoxCox(y, lambda)
-	}
-
-	if(!is.null(xreg)){
-
-	  xreg = as.matrix(xreg)
-
-		if(nrow(xreg) != n+h)
-			stop("ERROR: xreg must be a matrix with nrow(xreg) == length(y)+h");
-
-		nreg <- ncol(xreg)
-
-		if(length(par_ini)==3)
-			par_ini <- c(par_ini,rep(0, nreg))
-		if(length(lower)==3)
-			lower <- c(lower,rep(-1e+100, nreg))
-		if(length(upper)==3)
-			upper <- c(upper,rep(1e+100, nreg))
-
-		if(length(par_ini)!=3+nreg)
-			stop("ERROR: error in the length of vector par_ini");
-		if(length(lower)!=3+nreg)
-			stop("ERROR: error in the length of vector lower");
-		if(length(upper)!=3+nreg)
-			stop("ERROR: error in the length of vector upper");
-	}
-
-	#### seasonal test and decomposition ###
-
-	run_s_decomp = seasonal_test(y, s_test)
-  if( fq < 3 ){
-    s_type="None";s_type="None";
+  # Compute quantiles before inverse Box-Cox, as in the original fit.
+  point <- as.numeric(theta_project(state, h))
+  if (length(level)) {
+    paths <- theta_project(state, h, nSample)
+    bounds <- bootstrap_quantiles(paths, level)
   }
-
-	if( run_s_decomp ){
-
-	  s_type = match.arg(arg=s_type, choices=c("additive","multiplicative","stl"))
-
-	  if( s_type == "multiplicative" ){
-	    y_decomp = decompose(y, type = "multiplicative")$seasonal
-	    y = y/y_decomp
-	  }
-
-	  if( s_type == "additive" ){
-	    y_decomp = decompose(y, type = "additive")$seasonal
-	    y = y- y_decomp
-	  }
-
-	  if( s_type == "stl" ){
-	    y_decomp = mstl(y)[,3]
-	    y = y - y_decomp
-	  }
-
-	}
-	########################################
-
-	tnnTest.pvalue = terasvirta.test(y)$p.value
-
-	mu = ell = A = B = meanY = numeric(n+h)
-
-	Bn = 6*( 2*mean( (1:n)*y ) - (1+n)*mean(y) )/(n^2 -1)
-	An = mean(y) - (n+1)*Bn/2
-
-	new_y = as.numeric(y)
-
-	# state space model
-	SSM = function(par, computeForec=FALSE){
-		ell0 = par[1]
-		alpha = par[2]
-		theta = par[3]
-
-		if(!is.null(xreg)){
-			reg = par[-(1:3)]
-			y_reg  = as.numeric(xreg %*% reg)
-			new_y = as.numeric(y) - y_reg[1:n]
-		}
-
-		ell[1] = alpha*new_y[1] + (1-alpha)*ell0
-		meanY[1] = new_y[1]
-		if(dynamic){
-			A[1] = new_y[1]
-			B[1] = 0
-			mu[1] = new_y[1]
-		}else{
-			A[1] = An
-			B[1] = Bn
-			mu[1] = ell0 + (1-1/theta)*( An + Bn)
-		}
-
-
-		limit = n
-		if(computeForec){
-			limit = n+h
-			new_y = c(new_y, rep(NA,h))
-		}
-
-		for(i in 1:(limit-1)){
-
-			mu[i+1] = ell[i] + (1-1/theta)*( A[i]*((1-alpha)^i) + B[i]*(1-(1-alpha)^(i+1))/alpha )
-			if(i >= n){
-				new_y[i+1] = mu[i+1]
-			}
-			ell[i+1] = alpha*new_y[i+1] + (1-alpha)*ell[i]
-			meanY[i+1] = (i*meanY[i] + new_y[i+1])/(i+1)
-			if(dynamic){
-				B[i+1] = ((i-1)*B[i] +6*(new_y[i+1] -meanY[i])/(i+1) )/(i+2)
-				A[i+1] = meanY[i+1] - B[i+1]*(i+2)/2
-			}else{
-				A[i+1] = An
-				B[i+1] = Bn
-			}
-		}
-
-		if(!is.null(xreg)){
-			if(computeForec)
-				mu = mu + y_reg
-			else
-				mu[1:n] = mu[1:n] + y_reg[1:n]
-		}
-
-		return( list(mu=mu, ell=ell, A=A, B=B, meanY=meanY) )
-	}
-
-	cte = mean(abs(y)) ## constante
-
-	# sun of squared error
-	sse = function(par){
-		if( any(par < lower) ||  any(par > upper) ){return(1e+300);}
-		mu = SSM(par)$mu
-		errors = (y[1:n] - mu[1:n]) / cte
-		if(dynamic){
-			return( sum(errors[3:n]^2) )
-		}else{
-			return( sum(errors^2) )
-		}
-	}
-
-	if(estimation){
-		if(opt.method == 'Nelder-Mead')
-			opt = optim( par=par_ini, fn=sse, method="Nelder-Mead" )
-		if(opt.method == 'L-BFGS-B')
-			opt = optim( par=par_ini, fn=sse, method="L-BFGS-B", lower=lower, upper=upper)
-		if(opt.method == 'SANN')
-			opt = optim( par=par_ini, fn=sse, method="SANN")
-
-		par = opt$par
-	}else{
-		par = par_ini
-	}
-
-	out.SSM = SSM(par, computeForec=TRUE)
-	mu = out.SSM$mu
-	Y_fcast = ts(mu[(n+1):(n+h)], start = end(y) + c(0, 1), frequency = frequency(y))
-	Y_fitted = mu[1:n]
-	Y_residuals = y - Y_fitted
-
-	shapTest.pvalue = shapiro.test(Y_residuals[tail(3:n,4999)])$p.value
-
-	matForec.sample = NULL ## initialize
-
-	if(!is.null(level)){
-		#nSample=200
-		level = sort(level)
-		alpha = par[2]
-		theta = par[3]
-		A = out.SSM$A[n]
-		B = out.SSM$B[n]
-		ell = out.SSM$ell[n]
-		meanY = mean(y)
-		sd.error = sd(Y_residuals[3:n])
-		matForec.sample = matrix(NA,nrow=nSample,ncol=h)
-		colnames(matForec.sample) = paste("h=",1:h,sep="")
-		#matForec.sample[,1] = Y_fcast[1] + rnorm(nSample, 0, sd.error)
-		for( i in n:(n+h-1) ){
-			matForec.sample[,i+1-n] = ell + (1-1/theta)*( A*((1-alpha)^i) + B*(1-(1-alpha)^(i+1))/alpha ) + rnorm(nSample, 0, sd.error)
-			ell = alpha*matForec.sample[,i+1-n] + (1-alpha)*ell
-			meanY = (i*meanY + matForec.sample[,i+1-n])/(i+1)
-			B = ( (i-1)*B +6*(matForec.sample[,i+1-n] -meanY)/(i+1) )/(i+2)
-			A = meanY - B*(i+2)/2
-		}
-
-		# nn = length(level)
-		# qq = (1-0.01*level)/2
-		# probs = numeric(2*nn)
-		# probs[2*(1:nn)-1] = qq
-		# probs[2*(1:nn)] = 1-qq
-		#
-		# quantiles = t( apply(X=matForec.sample, MARGIN=2, FUN=quantile, probs=probs) )
-
-		## included in version 2.7.3, it's used to compute bagging forecasts
-		matForec.sample = t( matForec.sample )
-		quantiles = bootstrap_quantiles( bs_series=matForec.sample, level=level )
-		quantiles = ts( quantiles, start = end(y) + c(0, 1), frequency = frequency(y))
-		#colnames(quantiles) = unlist( lapply(X=1:length(level), FUN=function(X) paste(c('Lo','Hi'), level[X]) ) )
-	  matForec.sample = ts( matForec.sample , start = end(y) + c(0, 1), frequency = frequency(y) )
-	  colnames( matForec.sample ) = paste0( "sample", 1:ncol(matForec.sample) )
-		##
-
-		if(!is.null(xreg)){
-			reg = par[-(1:3)]
-			y_reg  = as.numeric(xreg[-(1:n),,drop=F] %*% reg)
-			quantiles = quantiles + y_reg
-
-			matForec.sample = matForec.sample + y_reg;
-		}
-
-	}
-
-	if(run_s_decomp){
-		if(s_type == 'multiplicative'){
-			y = y * y_decomp
-			Y_fitted = y_decomp * Y_fitted
-			s_forec = snaive(y_decomp, h = h)$mean
-			Y_fcast =  s_forec * Y_fcast
-			if(!is.null(level)){
-				# for(i in 1:ncol(quantiles)){
-				# 	quantiles[,i] = quantiles[,i] * s_forec
-				# }
-			  quantiles = quantiles * replicate( ncol(quantiles), s_forec )
-
-			  matForec.sample = matForec.sample * replicate( ncol(matForec.sample), s_forec )
-			}
-
-		}else{
-			y = y + y_decomp
-			Y_fitted = y_decomp + Y_fitted
-			s_forec = snaive(y_decomp, h = h)$mean
-			Y_fcast =  s_forec + Y_fcast
-			if(!is.null(level)){
-				# for(i in 1:ncol(quantiles)){
-				# 	quantiles[,i] = quantiles[,i] + s_forec
-				# }
-			  quantiles = quantiles + replicate( ncol(quantiles), s_forec )
-
-			  matForec.sample = matForec.sample + replicate( ncol(matForec.sample), s_forec )
-			}
-
-		}
-
-		Y_residuals = y - Y_fitted
-	}
-
-	if(!is.null(lambda)){
-	  y = InvBoxCox(y, lambda)
-	  Y_fcast = InvBoxCox(Y_fcast, lambda)
-	  if(!is.null(level)){
-	    quantiles = InvBoxCox(quantiles, lambda)
-	    matForec.sample =  InvBoxCox(matForec.sample, lambda);
-	  }
-	}
-
-	out = list()
-	out$method = "Two Theta Lines Model"
-	out$y = y
-	out$s_type = s_type
-	out$s_test = s_test
-	out$opt.method = ifelse(estimation, opt.method, 'none')
-	out$par = matrix(par, ncol=1)
-	out$lambda = lambda
-	if(is.null(xreg)){
-		rownames(out$par) = c('ell0','alpha','theta')
-	}else{
-		rownames(out$par) =c('ell0','alpha','theta', paste0("p",1:ncol(xreg)))
-	}
-	colnames(out$par) = 'MLE'
-	omega = 1 - 1/par[3]
-	out$weights = matrix( c(omega, 1-omega), ncol=1, nrow=2)
-	rownames(out$weights) = c('omega_1', 'omega_2')
-	colnames(out$weights) = 'Estimative'
-	out$fitted = ts(Y_fitted, start = start(y), frequency = frequency(y))
-	out$residuals = ts(Y_residuals, start = start(y), frequency = frequency(y))
-	out$mean = Y_fcast
-	out$level = level
-	if(!is.null(level)){
-		nn = length(level)
-		out$lower = quantiles[, 2*(1:nn)-1, drop=F]
-		out$upper = quantiles[, 2*(1:nn), drop=F]
-	}else{
-		out$lower = out$upper = NULL
-	}
-  out$matForec.sample = matForec.sample
-	out$tests = matrix(c(tnnTest.pvalue,shapTest.pvalue),nrow=2)
-	rownames(out$tests) = c('tnn-test','shapiro-test')
-	colnames(out$tests) = c('p.value')
-
-	return(	structure(out,class="thetaModel") )
+  if (length(season)) {
+    state$season <- as.numeric(tail(season, fq))
+    state$multiply <- s_type == "multiplicative"
+  }
+  state$lambda <- lambda
+  future_series <- function(x) {
+    factors <- if (length(season)) rep_len(state$season, h)
+    ts(theta_restore(x, factors, state$multiply, lambda),
+       start=end(original)+c(0,1), frequency=fq)
+  }
+  values <- theta_restore(fitted$mu, season, state$multiply, NULL)
+  omega <- 1 - 1/par[3]
+  terms <- c("ell0", "alpha", "theta", if (!is.null(xreg)) paste0("p", seq_len(ncol(xreg))))
+  out <- list(
+    states=list(state),
+    method="Two Theta Lines Model", y=original, s_type=s_type, s_test=s_test,
+    opt.method=if (estimation) opt.method else "none",
+    par=matrix(par, ncol=1, dimnames=list(terms, "MLE"))
+  )
+  out$lambda <- lambda
+  out$weights <- matrix(c(omega, 1-omega), ncol=1,
+                        dimnames=list(c("omega_1","omega_2"), "Estimative"))
+  out$fitted <- ts(values, start=start(original), frequency=fq)
+  out$residuals <- ts(theta_restore(y, season, state$multiply, NULL)-values, start=start(original), frequency=fq)
+  out$mean <- future_series(point)
+  # Preserve the name assigned by the original seasonal ts arithmetic.
+  if (length(season) && h == 1L) names(out$mean) <- "s_forec"
+  if (length(level)) {
+    out$level <- level
+    bounds <- future_series(bounds)
+    out$lower <- bounds[, 2*seq_along(level)-1, drop=FALSE]
+    out$upper <- bounds[, 2*seq_along(level), drop=FALSE]
+    colnames(paths) <- paste0("sample", seq_len(nSample))
+    out$matForec.sample <- future_series(paths)
+  }
+  out$tests <- matrix(c(nonlinear, normality), ncol=1,
+                      dimnames=list(c("tnn-test","shapiro-test"), "p.value"))
+  structure(out, class="thetaModel")
 }
-
 
 ######### Theta Models #########################################################
 ## models of
@@ -430,15 +234,11 @@ dstm <- function(y, h=5, level=c(80,90,95),
 
   out =  twoTL( y=y, h=h, level=level,
                 s_type=s_type, s_test=s_test,
-                par_ini= append(par_ini,2.0,after=2), #c(par_ini,2.0),
-                estimation=estimation,
-                lower= append(lower, 1.99999, after=2), #lower=c(lower, 1.99999),
-                upper= append(upper, 2.00001, after=2), #upper=c(upper, 2.00001),
+                par_ini=par_ini, estimation=estimation, standard=TRUE,
+                lower=lower, upper=upper,
                 opt.method=opt.method, dynamic=TRUE, xreg=xreg, lambda=lambda, s=s)
 
   out$method = "Dynamic Standard Theta Model"
-  #out$par = as.matrix(out$par[c('ell0','alpha'),])
-  colnames(out$par) = 'MLE'
 
   return(out)
 }
@@ -469,16 +269,12 @@ stm <- function(y, h=5, level=c(80,90,95),
 
   out = twoTL( y=y, h=h, level=level,
                s_type=s_type, s_test=s_test,
-               par_ini= append(par_ini,2.0,after=2), #c(par_ini,2.0),
-               estimation=estimation,
-               lower= append(lower, 1.99999, after=2), #lower=c(lower, 1.99999),
-               upper= append(upper, 2.00001, after=2), #upper=c(upper, 2.00001),
+               par_ini=par_ini, estimation=estimation, standard=TRUE,
+               lower=lower, upper=upper,
                opt.method=opt.method, dynamic=FALSE, xreg=xreg, lambda=lambda,
                s=s)
 
   out$method = "Standard Theta Model"
-  #out$par = as.matrix(out$par[c('ell0','alpha'),])
-  colnames(out$par) = 'MLE'
 
   return(out)
 }
@@ -494,7 +290,7 @@ bagged_twoTL <- function(y, h, level,
                         s_test, ## s_test = c("default","unit_root",TRUE, FALSE)
                         par_ini, estimation, lower, upper, opt.method, dynamic,
                         xreg=NULL, ## Disabled as it is not handled in bld.mbb.bootstrap()
-                        lambda=NULL  ## parameter of Box-Cox transformation
+                        lambda=NULL, standard=FALSE
                         )
 {
 
@@ -513,7 +309,7 @@ bagged_twoTL <- function(y, h, level,
       fit = twoTL(y=y_i, h=h, level=level, s_type=s_type, s_test=s_test,
               par_ini=par_ini, estimation=estimation, lower=lower, upper=upper,
               opt.method=opt.method, dynamic=dynamic, xreg=xreg, lambda=lambda,
-              nSample=nSample)
+              nSample=nSample, standard=standard)
 
       fit
   }
@@ -540,6 +336,7 @@ bagged_twoTL <- function(y, h, level,
   bs_st_median = apply(X=bs_strapolations, MARGIN=1, FUN=quantile,  probs=0.5)
   bs_st_median = ts(bs_st_median, start=start(out$mean), frequency = frequency(y))
 
+  out$states <- lapply(models,function(m) m$states[[1]])
   out$mean = bs_st_mean
   out$median =  bs_st_median
 
@@ -589,8 +386,8 @@ bagged_dstm <- function(y, h=5, level=c(80,90,95),
 
   out =  bagged_twoTL( y=y, h=h, level=level,
                        num_bootstrap = num_bootstrap, bs_bootstrap = bs_bootstrap,
-                       s_type=s_type, s_test=s_test, par_ini=c(par_ini,2.0),
-                       estimation=estimation, lower=c(lower, 1.99999), upper=c(upper, 2.00001),
+                       s_type=s_type, s_test=s_test, par_ini=par_ini, standard=TRUE,
+                       estimation=estimation, lower=lower, upper=upper,
                        opt.method=opt.method, dynamic=TRUE, xreg=NULL, lambda=lambda)
 
   out$method = "Dynamic Standard Theta Model"
@@ -634,8 +431,8 @@ bagged_stm <- function(y, h=5, level=c(80,90,95),
   out = bagged_twoTL( y=y, h=h, level=level,
                       num_bootstrap = num_bootstrap, bs_bootstrap = bs_bootstrap,
                       s_type=s_type, s_test=s_test,
-                      par_ini=c(par_ini,2.0), estimation=estimation,
-                      lower=c(lower,1.99999), upper=c(upper,2.00001),
+                      par_ini=par_ini, estimation=estimation, standard=TRUE,
+                      lower=lower, upper=upper,
                       opt.method=opt.method, dynamic=FALSE, xreg=NULL, lambda=lambda)
 
   out$method = "Standard Theta Model"

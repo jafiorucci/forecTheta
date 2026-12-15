@@ -1,3 +1,10 @@
+Version 3.0.5 (15 Dec 2026)
+  * Refactor twoTL() to share theta_ssm() across fitting, forecasting and
+    simulation. Keep static trends fixed and update dynamic slopes using
+    the previous mean when simulating future paths.
+  * Fix theta at exactly 2 in STM and DSTM, including their bagged variants.
+    Optimise only the initial level, smoothing parameter and any regressors.
+
 Version 3.0.4 (30 Oct 2026)
   * Fixed issue in regressor variable parameters within the stm and dstm. Thanks jdclarke5.
 

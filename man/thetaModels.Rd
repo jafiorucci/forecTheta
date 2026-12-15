@@ -93,6 +93,9 @@ stheta(y, h=5, s_type="multiplicative", s_test="default", s=NULL)
 
 }
 \details{
+STM and DSTM fix \eqn{\theta = 2}. The returned coefficients include this
+fixed value, but it is excluded from optimisation.
+
   By default, the 90\% significance seasonal Z-test, used by Assimakopoulos and Nikolopoulos (2000), is applied for quarterly and monthly time series. The possibility of first checking the unit root was included because it was pointed out that this test presents many flaws for time series with this characteristic (Fiorucci et al, 2016). In this case, the KPSS test is performed with a significance level of 5\% and in the case of a unit root, then the series is differentiated before checking for seasonal behavior.
 
 For details of each model see Fiorucci et al, 2016.

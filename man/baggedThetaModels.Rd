@@ -91,6 +91,10 @@ bagged_stm(y, h=5, level=c(80,90,95), num_bootstrap = 100, bs_bootstrap = NULL,
 
 }
 \details{
+Each component of \code{bagged_stm} and \code{bagged_dstm} fixes
+\eqn{\theta = 2} and optimises only the initial level and smoothing parameter
+when estimation is enabled.
+
 This version allows bagging to be used in conjunction with the models DOTM, DSTM, OTM and STM (Fiorucci et al, 2016), which usually generates considerably more accurate results, whether point or interval forecasts. In this case, \emph{Box-Cox and Loess-based decomposition bootstrap (BLD-MBB)} is used, for details see Bergmeir et al, 2016.
 
 If \code{num_bootstrap > 1}, then the bagged series are extrapolated through simulation. In the end, point forecasts are calculated as the mean (\code{$mean}) or the median (\code{$median}) of these series, while interval forecasts are computed based on quantiles. To ensure a substantial number of simulations, each bagged series can be extrapolated multiple times through simulation, aiming for a total simulation volume of at least 10,000 series.
