@@ -29,7 +29,8 @@
 	}
 	\item{s}{
 		If \code{TRUE}, the multiplicative seasonal decomposition is used.
-		If \code{NULL}, quarterly and monthly time series are tested for statistically seasonal behaviour, with 95\% of significance. Default is NULL.
+    With \code{NULL}, apply the seasonal test at approximately 10\% significance
+    to quarterly and monthly series. Use \code{FALSE} to skip adjustment.
 		%%     ~~Describe \code{seasonal} here~~
 	}
 	\item{theta}{
@@ -106,10 +107,9 @@
 	Jose Augusto Fiorucci, Francisco Louzada
 }
 \note{
-	The \code{thetaM} function is just a particular case of \code{otm} with \code{theta=2}.
+  To select theta over a grid of rolling-origin errors, use \code{otm.arxiv}
+  with \code{theta = NULL}. For least-squares estimation use \code{\link{otm}}.
 }
-
-	%% ~Make other sections like Warning with \section{Warning }{....} ~
 
 \seealso{
 	\code{\link[forecTheta]{forecTheta-package}}, \code{\link[forecTheta]{dotm}}, \code{\link[forecTheta]{groe}}
@@ -122,36 +122,16 @@ y =  as.ts(c(y1,y2))
 
 otm.arxiv(y, h=10)
 
-### running the M3-competition data base by OTM approach (a) ###
-#require(Mcomp)
-#data(M3)
-#
-#forec = matrix(NA, nrow=3003, ncol=18)
-#obs = matrix(NA, nrow=3003, ncol=18) #matrix of the out-sample values
-#
-#for(i in 1:3003){
-#	if(i %% 100 == 0){print(i)}
-#	x=M3[[i]]$x
-#	h=M3[[i]]$h
-#	out = otm.arxiv(x,h,approach='a',tLineExtrap=ses)
-#	forec[i,1:h] = out$mean
-#	obs[i,1:h] = M3[[i]]$xx
-#}
-#
-#sAPE = errorMetric(obs, forec, type="sAPE", statistic="N") ## sAPE matrix
-#
-##### sMAPE results ##
-### Yearly
-#mean( sAPE[1:645, 1:6] )
-### QUARTERLY
-#mean( sAPE[646:1401, 1:8] )
-### MONTHLY
-#mean( sAPE[1402:2829, 1:18] )
-### Other
-#mean( sAPE[2830:3003, 1:8] )
-### ALL
-#mean( sAPE, na.rm=TRUE )
-
+# Reproduce the M3 results for OTM, approach (a).
+# errors <- lapply(Mcomp::M3, function(z) {
+#   p <- otm.arxiv(z$x, h = z$h, approach = "a",
+#                  tLineExtrap = forecast::ses)$mean
+#   data.frame(period = z$period,
+#     sAPE = as.numeric(errorMetric(z$xx, p, "sAPE", "N")))
+# })
+# d <- do.call(rbind, errors)
+# aggregate(sAPE ~ period, d, mean)
+# mean(d$sAPE)
 }
 
 % Add one or more standard keywords, see file 'KEYWORDS' in the

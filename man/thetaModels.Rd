@@ -20,22 +20,22 @@
 dotm(y, h=5, level=c(80,90,95),	s_type="multiplicative", s_test="default",
   	lambda=NULL, par_ini=c(y[1]/2, 0.5, 2),	estimation=TRUE,
   	lower=c(-1e+10, 0.1, 1.0), upper=c(1e+10, 0.99, 1e+10),
-  	opt.method="Nelder-Mead", xreg=NULL, s=NULL)
+    opt.method="Nelder-Mead", xreg=NULL, s=NULL, control=list())
 
 dstm(y, h=5, level=c(80,90,95), s_type="multiplicative", s_test="default",
   	lambda=NULL, par_ini=c(y[1]/2, 0.5), estimation=TRUE,
   	lower=c(-1e+10, 0.1), upper=c(1e+10, 0.99),
-  	opt.method="Nelder-Mead", xreg=NULL, s=NULL)
+    opt.method="Nelder-Mead", xreg=NULL, s=NULL, control=list())
 
 otm(y, h=5, level=c(80,90,95), s_type="multiplicative", s_test="default",
   	lambda=NULL, par_ini=c(y[1]/2, 0.5, 2), estimation=TRUE,
   	lower=c(-1e+10, 0.1, 1.0), upper=c(1e+10, 0.99, 1e+10),
-  	opt.method="Nelder-Mead", xreg=NULL, s=NULL)
+    opt.method="Nelder-Mead", xreg=NULL, s=NULL, control=list())
 
 stm(y, h=5, level=c(80,90,95), s_type="multiplicative", s_test="default",
   	lambda=NULL, par_ini=c(y[1]/2, 0.5), estimation=TRUE,
   	lower=c(-1e+10, 0.1), upper=c(1e+10, 0.99),
-  	opt.method="Nelder-Mead", xreg=NULL, s=NULL)
+    opt.method="Nelder-Mead", xreg=NULL, s=NULL, control=list())
 
 stheta(y, h=5, s_type="multiplicative", s_test="default", s=NULL)
 }
@@ -47,44 +47,40 @@ stheta(y, h=5, s_type="multiplicative", s_test="default", s=NULL)
 	\item{h}{
 		Number of required forecasting periods.
 	}
-	\item{level}{
-		Levels for prediction intervals.
-	}
-	\item{s_type}{
-	  Use \code{"multiplicative"} for the classic multiplicative seasonal decomposition,
-	  \code{"additive"} for the classic additive seasonal decomposition and
-	  \code{"stl"} for the STL decomposition (in this case, \code{forecast::mstl} is considered).
-	}
-	\item{s_test}{
-		If \code{TRUE}, seasonal decomposition is used.
-		If \code{FALSE}, seasonal decomposition is not used.
-		If \code{default}, the time series is tested for statistically seasonal behaviour.
-		If \code{unit_root}, then first a difference is taken if a unit root is detected.
-	}
-	\item{lambda}{
-	Parameter for Box-Cox transformation (\code{forecast::BoxCox} is considered).
-	If \code{lambda=NULL}, then it is ignored.
-	If \code{lambda="auto"}, then this parameter is automatically selected (see \code{forecast::BoxCox.lambda()}).
-	Furthermore, \code{lambda=0} corresponds to the logarithmic transformation, which can be used to get strictly positive forecasts.
-	}
-	\item{par_ini}{
-    For transformed fits, omitting this argument initializes the level at half the first transformed value. An explicit vector is used as supplied.
-		Vector of initialization for \code{(ell, alpha, theta)} parameters.
-	}
-	\item{estimation}{
-		If \code{TRUE}, estimate the parameters by least squares using \code{optim()}.
-		If \code{FALSE}, the models/methods are computed for \code{par_ini} values.
-	}
-	\item{lower}{
-		The lower limit of parametric space.
-	}
-	\item{upper}{
-		The upper limit of parametric space.
-	}
-	\item{opt.method}{
-		The numeric optimisation method for \code{optim()} function.
-		Choose one among \code{'Nelder-Mead', 'L-BFGS-B', 'SANN'}.
-	}
+  \item{level}{Prediction interval levels in percent. Set \code{NULL} for
+    point forecasts only. The following estimation controls apply to STM,
+    OTM, DSTM and DOTM.}
+  \item{s_type}{Use \code{"additive"} for stable seasonal amplitudes,
+    \code{"multiplicative"} for proportional changes in positive data, or
+    \code{"stl"} for evolving seasonality. Forecasts repeat the last cycle.}
+  \item{s_test}{Use \code{"default"} for the seasonal autocorrelation test or
+    \code{"unit_root"} when persistence could mimic seasonality. Use
+    \code{TRUE} to force decomposition where feasible and \code{FALSE} to
+    skip it, for example for a series already adjusted for seasonality.}
+  \item{lambda}{Box-Cox power applied before seasonal adjustment.
+    \code{NULL} leaves the scale unchanged. For positive data with increasing
+    variability, try \code{0} (logarithm) or \code{"auto"} (a power selected
+    between zero and one). Avoid multiplicative adjustment if transformed
+    values are zero or negative.}
+  \item{par_ini}{Starting values in the order \code{c(ell0, alpha)} for STM
+    and DSTM or \code{c(ell0, alpha, theta)} for OTM and DOTM. Append one
+    coefficient per regressor in column order, or omit all coefficients to
+    start them at zero. The default level is half the first observation
+    after any Box-Cox transformation. Supply an explicit level on that scale.}
+  \item{estimation}{Use \code{TRUE} to minimise squared one-step errors.
+    With \code{FALSE}, use \code{par_ini} directly, for example to reproduce
+    a fit with known parameters.}
+  \item{lower, upper}{Bounds in the same order as \code{par_ini}. Keep the
+    starting values within the bounds. The default smoothing range
+    \eqn{[0.1, 0.99]} limits very slow updating and avoids the endpoint one.
+    The default lower bound for estimated \eqn{\theta} is one.}
+  \item{opt.method}{Method passed to \code{\link[stats]{optim}}.
+    \code{"Nelder-Mead"} (default) and \code{"SANN"} penalise proposals
+    outside the bounds. Use \code{"L-BFGS-B"} for explicit box constraints.
+    For the stochastic search \code{"SANN"}, set a seed for reproducibility.}
+  \item{control}{Named options for \code{\link[stats]{optim}}, for example
+    \code{control = list(maxit = 2000)}. Defaults are unchanged.
+    Ignored when \code{estimation = FALSE}.}
 	\item{xreg}{
 		Numeric matrix with length(y) + h rows. Supply the training rows followed by known future values. Coefficients are estimated jointly by least squares on the transformed, seasonally adjusted scale.
 	}
@@ -98,9 +94,21 @@ STM and DSTM fix \eqn{\theta = 2}. The returned coefficients include this
 fixed value, but it is excluded from optimisation and the parameter count
 for information criteria. OTM and DOTM estimate \eqn{\theta} by default.
 
-  By default, the 10\% significance seasonal Z-test, used by Assimakopoulos and Nikolopoulos (2000), is applied for frequencies of at least three with two or more cycles. The possibility of first checking the unit root was included because it was pointed out that this test presents many flaws for time series with this characteristic (Fiorucci et al, 2016). In this case, the KPSS test is performed with a significance level of 5\% and in the case of a unit root, then the series is differentiated before checking for seasonal behavior.
+The default seasonal test uses an approximate 10\% significance level.
+With \code{s_test = "unit_root"}, a KPSS rejection of level stationarity
+at 5\% triggers differencing for the test only. Frequencies below three
+skip adjustment. At higher frequencies the automatic tests skip series
+shorter than two cycles and forcing adjustment then raises an error.
+On borderline series compare forecasts with and without adjustment.
 
-Nelder-Mead and SANN penalize infeasible proposals. L-BFGS-B uses explicit bounds. Check convergence and refit from different feasible initial values near boundaries. The default alpha range is 0.1 to 0.99. See \code{\link{thetaMethods}} for simulation and diagnostics.
+Point forecasts are back-transformed without bias correction. On a log scale,
+exponentiating a fitted mean generally differs from the original-scale mean.
+Fitted values and residuals are returned on the original scale.
+
+If \code{summary()} reports a nonzero convergence code, inspect
+\code{fit$message}. For code 1, try increasing \code{maxit} and compare
+forecasts on the same validation data. Large values of \eqn{\theta}
+can give similar forecasts because \eqn{1-1/\theta} approaches one.
 
 For details of each model see Fiorucci et al, 2016.
 If you are looking for the methods presented in the arXiv paper (Fiorucci et al, 2015), see \code{\link[forecTheta]{otm.arxiv}} function.
@@ -114,10 +122,14 @@ This version allows bagging to be used in conjunction with these models, see \co
 	An object of \code{thetaModel} class with one list containing the elements:
 	\item{$method}{The name of the model/method}
 	\item{$y }{The original time series.}
-	\item{$s}{A binary indication for seasonal decomposition.}
-	\item{type}{Classical seasonal decomposition type.}
-	\item{opt.method}{The optimisation method used in the \code{optim()} function.}
-    \item{$par }{The estimated values for \code{(ell, alpha, theta)} parameters}
+  \item{$s_test, $s_type}{Seasonal test setting and decomposition type.}
+  \item{$opt.method}{Optimisation method.}
+  \item{$convergence}{Status from \code{\link[stats]{optim}} (0 on success,
+    \code{NA} if estimation is disabled). STheta omits these diagnostics.}
+  \item{$counts}{Function and gradient evaluation counts.}
+  \item{$message}{Optimiser message, if available, or \code{NULL}.}
+  \item{$par}{Model coefficients, including fixed theta for STM and DSTM
+    and any regression coefficients. STheta reports its two smoothing parameters.}
 	\item{$weights }{The estimated weights values.}
     \item{$fitted }{A time series element with the fitted points.}
     \item{$residuals }{A time series element with the residual points.}
@@ -155,6 +167,7 @@ y1 = 2+ 0.15*(1:20) + rnorm(20)
 y2 = y1[20]+ 0.3*(1:30) + rnorm(30)
 y =  as.ts(c(y1,y2))
 out <- dotm(y, h=10)
+out$convergence
 summary(out)
 plot(out)
 
@@ -165,55 +178,25 @@ out <- dotm(y, h=50, s_type='additive')
 summary(out)
 plot(out)
 
-# #########################################################
-# ######### Reproducing the M3 results by DOTM ############
-# #########################################################
-#
-# library(Mcomp)
-# data(M3)
-#
-# forec = matrix(NA, nrow=3003, ncol=18)
-# obs = matrix(NA, nrow=3003, ncol=18) #matrix of the out-sample values
-# meanDiff <- rep(1, 3003)
-#
-# for(i in 1:3003){
-#   x=M3[[i]]$x
-#   h=M3[[i]]$h
-#   out = dotm(x,h,level=NULL)
-#   forec[i,1:h] = out$mean
-#   obs[i,1:h] = M3[[i]]$xx
-#   meanDiff[i] = mean(abs(diff(x, lag = frequency(x))))
-# }
-#
-# ############## sMAPE ###################
-# sAPE_matrix = errorMetric(obs=obs, forec=forec, type="sAPE", statistic="N")
-# #### Yearly ###
-# mean( sAPE_matrix[1:645, 1:6] )
-# #### QUARTERLY ###
-# mean( sAPE_matrix[646:1401, 1:8] )
-# #### MONTHLY ###
-# mean( sAPE_matrix[1402:2829, 1:18] )
-# #### Other ###
-# mean( sAPE_matrix[2830:3003, 1:8] )
-# #### ALL ###
-# mean( sAPE_matrix, na.rm=TRUE )
-# #
-# ############# MASE ######################
-# AE_matrix = errorMetric(obs=obs, forec=forec, type="AE", statistic="N")
-# ASE_matrix=AE_matrix/meanDiff
-# #### Yearly ###
-# mean( ASE_matrix[1:645, 1:6] )
-# #### QUARTERLY ###
-# mean( ASE_matrix[646:1401, 1:8] )
-# #### MONTHLY ###
-# mean( ASE_matrix[1402:2829, 1:18] )
-# #### Other ###
-# mean( ASE_matrix[2830:3003, 1:8] )
-# #### ALL ###
-# mean( ASE_matrix, na.rm=TRUE )
-# ########################################################
+# OTM reaches the default evaluation limit (code 1) on M3 series N1586.
+if (requireNamespace("Mcomp", quietly = TRUE)) {
+  y <- Mcomp::M3[["N1586"]]$x
+  fit <- otm(y, level = NULL)
+  refit <- otm(y, level = NULL, control = list(maxit = 2000))
+  print(c(default = fit$convergence, extended = refit$convergence)) # 1, 0
+}
 
-
+# Reproduce the M3 results for DOTM.
+# errors <- lapply(Mcomp::M3, function(z) {
+#   p <- dotm(z$x, h = z$h, level = NULL)$mean
+#   scale <- mean(abs(diff(z$x, lag = frequency(z$x))))
+#   data.frame(period = z$period,
+#     sAPE = as.numeric(errorMetric(z$xx, p, "sAPE", "N")),
+#     ASE = abs(as.numeric(z$xx - p)) / scale)
+# })
+# d <- do.call(rbind, errors)
+# aggregate(cbind(sAPE, ASE) ~ period, d, mean)
+# colMeans(d[c("sAPE", "ASE")])
 }
 
 % Add one or more standard keywords, see file 'KEYWORDS' in the

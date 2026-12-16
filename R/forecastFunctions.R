@@ -78,7 +78,7 @@ bootstrap_quantiles <- function( bs_series, level ){
 
 twoTL <- function(y, h, level, s_type, s_test, par_ini, estimation, lower, upper,
                   opt.method, dynamic, xreg=NULL, lambda=NULL, nSample=10000, s=NULL,
-                  standard=FALSE) {
+                  standard=FALSE, control=list()) {
   if (!is.ts(y)) stop("ERROR in twoTL function: y must be an object of time series class.")
   theta_horizon(h)
   level <- theta_levels(level)
@@ -141,9 +141,14 @@ twoTL <- function(y, h, level, s_type, s_test, par_ini, estimation, lower, upper
   }
   par <- par_ini
   if (estimation) {
+    if (!is.list(control) || (length(control) &&
+        (is.null(names(control)) || anyNA(names(control)) || any(!nzchar(names(control))))))
+      stop("control must be a named list of optim options.")
+    if (!is.null(control$fnscale) && control$fnscale <= 0)
+      stop("control$fnscale must be positive for least squares.")
     opt <- if (opt.method == "L-BFGS-B")
-      optim(par_ini, sse, method=opt.method, lower=lower, upper=upper)
-    else optim(par_ini, sse, method=opt.method)
+      optim(par_ini, sse, method=opt.method, lower=lower, upper=upper, control=control)
+    else optim(par_ini, sse, method=opt.method, control=control)
     par <- opt$par
   }
 
@@ -202,6 +207,15 @@ twoTL <- function(y, h, level, s_type, s_test, par_ini, estimation, lower, upper
   }
   out$tests <- matrix(c(nonlinear, normality), ncol=1,
                       dimnames=list(c("tnn-test","shapiro-test"), "p.value"))
+  # Keep diagnostics available without warning or refitting in batch jobs.
+  out$counts <- if (estimation) opt$counts else c("function"=NA_integer_, gradient=NA_integer_)
+  msg <- if (estimation) opt$message
+  if (estimation && is.null(msg) && opt$convergence != 0L)
+    msg <- switch(as.character(opt$convergence),
+                  "1"="Optimisation limit reached. Try increasing control$maxit.",
+                  "10"="Degenerate Nelder-Mead simplex.",
+                  "Optimisation did not converge.")
+  out["message"] <- list(msg)
   structure(out, class="thetaModel")
 }
 
@@ -216,13 +230,13 @@ dotm <- function(y, h=5, level=c(80,90,95),
                  s_test="default",
                  lambda=NULL, par_ini=c(y[1]/2, 0.5, 2), estimation=TRUE,
                  lower=c(-1e+10, 0.1, 1.0), upper=c(1e+10, 0.99, 1e+10),
-                 opt.method="Nelder-Mead", xreg=NULL, s=NULL ){
+                 opt.method="Nelder-Mead", xreg=NULL, s=NULL, control=list()){
 
   if (missing(par_ini) && !is.null(lambda)) par_ini[1] <- initial_level(y, lambda)
   out =  twoTL( y=y, h=h, level=level,
                 s_type=s_type, s_test=s_test, par_ini=par_ini,
                 estimation=estimation, lower=lower, upper=upper, opt.method=opt.method,
-                dynamic=TRUE, xreg=xreg, lambda=lambda, s=s)
+                dynamic=TRUE, xreg=xreg, lambda=lambda, s=s, control=control)
 
   out$method = "Dynamic Optimised Theta Model"
 
@@ -234,14 +248,14 @@ dstm <- function(y, h=5, level=c(80,90,95),
                  lambda=NULL, par_ini=c(y[1]/2, 0.5),estimation=TRUE,
                  lower=c(-1e+10, 0.1), upper=c(1e+10, 0.99),
                  opt.method="Nelder-Mead", xreg=NULL,
-                 s=NULL){
+                 s=NULL, control=list()){
 
   if (missing(par_ini) && !is.null(lambda)) par_ini[1] <- initial_level(y, lambda)
   out =  twoTL( y=y, h=h, level=level,
                 s_type=s_type, s_test=s_test,
                 par_ini=par_ini, estimation=estimation, standard=TRUE,
                 lower=lower, upper=upper,
-                opt.method=opt.method, dynamic=TRUE, xreg=xreg, lambda=lambda, s=s)
+                opt.method=opt.method, dynamic=TRUE, xreg=xreg, lambda=lambda, s=s, control=control)
 
   out$method = "Dynamic Standard Theta Model"
 
@@ -253,14 +267,14 @@ otm <- function(y, h=5, level=c(80,90,95),
                 s_type="multiplicative", s_test="default",
                 lambda=NULL, par_ini=c(y[1]/2, 0.5, 2.0), estimation=TRUE,
                 lower=c(-1e+10, 0.1, 1.0), upper=c(1e+10, 0.99, 1e+10),
-                opt.method="Nelder-Mead", xreg=NULL, s=NULL){
+                opt.method="Nelder-Mead", xreg=NULL, s=NULL, control=list()){
 
   if (missing(par_ini) && !is.null(lambda)) par_ini[1] <- initial_level(y, lambda)
   out = twoTL( y=y, h=h, level=level,
                s_type=s_type, s_test=s_test,
                par_ini=par_ini, estimation=estimation, lower=lower,
                upper=upper, opt.method=opt.method, dynamic=FALSE, xreg=xreg,
-               lambda=lambda, s=s)
+               lambda=lambda, s=s, control=control)
 
   out$method = "Optimised Theta Model"
 
@@ -271,7 +285,7 @@ stm <- function(y, h=5, level=c(80,90,95),
                 s_type="multiplicative", s_test="default",
                 lambda=NULL, par_ini=c(y[1]/2, 0.5), estimation=TRUE,
                 lower=c(-1e+10, 0.1), upper=c(1e+10, 0.99),
-                opt.method="Nelder-Mead", xreg=NULL, s=NULL){
+                opt.method="Nelder-Mead", xreg=NULL, s=NULL, control=list()){
 
   if (missing(par_ini) && !is.null(lambda)) par_ini[1] <- initial_level(y, lambda)
   out = twoTL( y=y, h=h, level=level,
@@ -279,7 +293,7 @@ stm <- function(y, h=5, level=c(80,90,95),
                par_ini=par_ini, estimation=estimation, standard=TRUE,
                lower=lower, upper=upper,
                opt.method=opt.method, dynamic=FALSE, xreg=xreg, lambda=lambda,
-               s=s)
+               s=s, control=control)
 
   out$method = "Standard Theta Model"
 
@@ -777,6 +791,9 @@ summary.thetaModel <- function(object,...){
 	out$s_test =  object$s_test
 
 	out$opt.method = object$opt.method
+  out$convergence <- object$convergence
+  out$counts <- object$counts
+  out["message"] <- list(object$message)
 
 	out$par = object$par
 
@@ -826,6 +843,8 @@ print.summ <- function(x,...){
 
 	cat(paste("Optimisation method:", x$opt.method,"\n\n"))
 
+  if (isTRUE(x$convergence != 0L))
+    cat("Optimiser code", x$convergence, "-", x$message, "\n\n")
 	cat("Estimative of parameters:\n")
 	print(round(x$par,2))
 

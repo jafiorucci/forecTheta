@@ -1,3 +1,4 @@
+\encoding{UTF-8}
 \name{Bagged Theta Models}
 \alias{bagged_dotm}
 \alias{bagged_dstm}
@@ -44,51 +45,35 @@ bagged_stm(y, h=5, level=c(80,90,95), num_bootstrap = 100, bs_bootstrap = NULL,
 	\item{h}{
 		Number of required forecasting periods.
 	}
-	\item{level}{
-		Levels for prediction intervals.
-	}
-	\item{num_bootstrap}{
-    Number of bootstrap samples to be considered in the forecast (\code{num} argument of the \code{forecast::bld.mbb.bootstrap} function).
-	}
-	\item{bs_bootstrap}{
-    Block size for bootstrap samples to be considered in the forecast (\code{block_size} argument of the \code{forecast::bld.mbb.bootstrap} function). Used only if \code{num_bootstrap > 1}.
-	}
-	\item{s_type}{
-	  Use \code{"multiplicative"} for the classic multiplicative seasonal decomposition,
-	  \code{"additive"} for the classic additive seasonal decomposition and
-	  \code{"stl"} for the STL decomposition (in this case, \code{forecast::mstl} is considered).
-	}
-	\item{s_test}{
-		If \code{TRUE}, seasonal decomposition is used.
-		If \code{FALSE}, seasonal decomposition is not used.
-		If \code{default}, the time series is tested for statistically seasonal behaviour.
-		If \code{unit_root}, then first a difference is taken if a unit root is detected.
-	}
-	\item{lambda}{
-	Parameter for Box-Cox transformation (\code{forecast::BoxCox} is considered).
-	If \code{lambda=NULL}, then it is ignored.
-	If \code{lambda="auto"}, then this parameter is automatically selected (see \code{forecast::BoxCox.lambda()}).
-	Furthermore, \code{lambda=0} corresponds to the logarithmic transformation, which can be used to get strictly positive forecasts.
-	}
-	\item{par_ini}{
-    For transformed fits, omitting this argument initializes the level at half the first transformed value. An explicit vector is used as supplied.
-		Vector of initialization for \code{(ell, alpha, theta)} parameters.
-	}
-	\item{estimation}{
-		If \code{TRUE}, estimate the parameters by least squares using \code{optim()}.
-		If \code{FALSE}, the models/methods are computed for \code{par_ini} values.
-	}
-	\item{lower}{
-		The lower limit of parametric space.
-	}
-	\item{upper}{
-		The upper limit of parametric space.
-	}
-	\item{opt.method}{
-		The numeric optimisation method for \code{optim()} function.
-		Choose one among \code{'Nelder-Mead', 'L-BFGS-B', 'SANN'}.
-	}
-
+  \item{level}{Interval levels in percent. For more than one component,
+    \code{NULL} selects the default levels of 80, 90 and 95 percent.}
+  \item{num_bootstrap}{Positive integer giving the total number of histories,
+    including the original. Use one for the original fit alone. Start with
+    a small ensemble and check stability across seeds before increasing it.}
+  \item{bs_bootstrap}{Moving block length in observations. \code{NULL} uses
+    the default in \code{\link[forecast]{bld.mbb.bootstrap}}. Longer blocks
+    retain longer runs of residuals but offer fewer distinct blocks.
+    Compare candidate lengths on validation data. Ignored for one history.}
+  \item{s_type}{Choose \code{"additive"} for stable seasonal swings,
+    \code{"multiplicative"} for proportional swings in positive series,
+    or \code{"stl"} for evolving seasonality.}
+  \item{s_test}{Apply \code{"default"} or \code{"unit_root"} to each history.
+    Use \code{TRUE} to force feasible adjustment or \code{FALSE} to skip it.
+    This controls model fitting separately from bootstrap preprocessing.}
+  \item{lambda}{Box-Cox power for model fitting. Use \code{NULL} for no
+    transformation, \code{0} for logs of positive values or \code{"auto"}
+    to select a power in each fit.}
+  \item{par_ini}{Common starting values for all histories. Supply
+    \code{c(ell0, alpha)} for STM or DSTM and \code{c(ell0, alpha, theta)}
+    for OTM or DOTM. The default level is half the original first observation
+    after any Box-Cox transformation.}
+  \item{estimation}{If \code{TRUE}, estimate each component separately.
+    Otherwise use the supplied parameters for all histories.}
+  \item{lower, upper}{Bounds in the same order as \code{par_ini}.
+    Choose feasible starting values.}
+  \item{opt.method}{Optimiser for each component. \code{"Nelder-Mead"} and
+    \code{"SANN"} penalise infeasible values. \code{"L-BFGS-B"} uses box
+    constraints. See \code{\link{dotm}} for advice on checking a fit.}
 
 }
 \details{
@@ -96,29 +81,23 @@ Each component of \code{bagged_stm} and \code{bagged_dstm} fixes
 \eqn{\theta = 2} and optimises only the initial level and smoothing parameter
 when estimation is enabled.
 
-This version allows bagging to be used in conjunction with the models DOTM, DSTM, OTM and STM (Fiorucci et al, 2016), which usually generates considerably more accurate results, whether point or interval forecasts. In this case, \emph{Box-Cox and Loess-based decomposition bootstrap (BLD-MBB)} is used, for details see Bergmeir et al, 2016.
-
-If \code{num_bootstrap > 1}, then the bagged series are extrapolated through simulation. In the end, point forecasts are calculated as the mean (\code{$mean}) or the median (\code{$median}) of these series, while interval forecasts are computed based on quantiles. To ensure a substantial number of simulations, each bagged series can be extrapolated multiple times through simulation, aiming for a total simulation volume of at least 10,000 series.
-
-By default, the 10\% significance seasonal Z-test, used by Assimakopoulos and Nikolopoulos (2000), is applied for frequencies of at least three with two or more cycles. The possibility of first checking the unit root was included because it was pointed out that this test presents many flaws for time series with this characteristic (Fiorucci et al, 2016). In this case, the KPSS test is performed with a significance level of 5\% and in the case of a unit root, then the series is differentiated before checking for seasonal behavior.
-
+For \eqn{B > 1} histories, the bootstrap retains the observed series and
+generates \eqn{B-1} alternatives. Each fit contributes
+\code{max(2, ceiling(10000 / B))} simulated paths. At each horizon, the
+mean, median and interval quantiles use the pooled paths on the original
+scale. Increasing \eqn{B} requires more fits. Compare accuracy and runtime
+with the corresponding single model before using a larger ensemble.
 }
 \value{
-	An object of \code{thetaModel} class with one list containing the elements:
-	\item{$method}{The name of the model/method}
-	\item{$y}{The original time series.}
-	\item{$s}{A binary indication for seasonal decomposition (original time series).}
-	\item{type}{Seasonal decomposition type (original time series).}
-	\item{opt.method}{The optimisation method used in the \code{optim()} function.}
-  \item{$par }{The estimated values of \code{(ell, alpha, theta)} parameters (original time series)}
-	\item{$weights }{The estimated weights values (original time series).}
-  \item{$fitted }{A time series element with the fitted points (original time series).}
-  \item{$residuals }{A time series element with the residual points (original time series).}
-  \item{$mean}{The forecasting values calculed as the mean of bootstrapping simulations.}
-  \item{$median}{The forecasting values calculed as the median of bootstrapping simulations.}
-	\item{$level}{The levels for prediction intervals.}
-	\item{$lower}{Lower limits for prediction intervals.}
-	\item{$upper}{Upper limits for prediction intervals.}
+  A \code{thetaModel} object. With one history the forecast is that of
+  the original component. See \code{\link{dotm}} for the common fields.
+  \item{$num_bootstrap}{Number of histories.}
+  \item{$states}{One terminal state for each history.}
+  \item{$par, $fitted, $residuals, $convergence}{Results for the original
+    history only. The convergence code does not summarise the other fits.}
+  \item{$mean}{Point forecasts, using pooled means for multiple histories.}
+  \item{$median}{Pooled medians, available for multiple histories.}
+  \item{$lower, $upper}{Prediction interval bounds when requested.}
 }
 
 \references{
@@ -143,14 +122,26 @@ Fiorucci J.A., Pellegrini T.R., Louzada F., Petropoulos F., Koehler, A. (2016). 
 \examples{
 
 
-#### additive seasonal decomposition ###
+# Additive seasonal decomposition
 x = sin(2*pi*seq(0,9,len=300)) + exp((1:300)/150) + rnorm(mean=100,sd=0.5,n=300)
 y = ts(x, frequency=33)
 out <- bagged_dotm(y, h=50, s_type='additive', num_bootstrap = 5)
 summary(out)
 plot(out)
 
+# Compare DOTM and Bagged DOTM on the last 12 observations
+train <- window(AirPassengers, end = c(1959, 12))
+test <- window(AirPassengers, start = 1960)
 
+fit <- dotm(train, h = 12, level = NULL)
+
+set.seed(42)
+bag <- bagged_dotm(train, h = 12, num_bootstrap = 20)
+
+# Mean Absolute Error (MAE)
+c(DOTM          = mean(abs(test - fit$mean)),
+  Bagged_mean   = mean(abs(test - bag$mean)),
+  Bagged_median = mean(abs(test - bag$median)))
 }
 
 % Add one or more standard keywords, see file 'KEYWORDS' in the
