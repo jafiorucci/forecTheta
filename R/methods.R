@@ -30,8 +30,7 @@ forecast.thetaModel <- function(object, h=length(object$mean), level=object$leve
     if (length(states)==1L)
       out$mean <- series(as.numeric(theta_project(states[[1]], h, future=xreg)))
     if (length(level) || length(states)>1L) {
-      paths <- do.call(cbind,lapply(states,theta_project,h=h,
-                         draws=ceiling(10000/length(states)),future=xreg))
+      paths <- theta_bagged_paths(states, h, future=xreg)
       if (length(states)>1L) out$mean <- series(rowMeans(paths))
       if (length(level)) {
         q <- bootstrap_quantiles(paths,level)

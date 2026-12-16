@@ -1,0 +1,96 @@
+---
+title: "Theta models with tidyverts"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Theta models with tidyverts}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(eval = all(vapply(c("tsibble", "fabletools", "distributional"),
+                                        requireNamespace, logical(1), quietly = TRUE)))
+```
+
+## Compare models on the same dates
+
+Install **tsibble**, **fabletools** and **distributional** for this workflow.
+Reserve the last twelve months of passenger counts for evaluation. The
+monthly index supplies the seasonal period. A keyed tsibble fits a separate
+model for each key.
+
+```{r}
+library(forecTheta)
+library(tsibble)
+library(fabletools)
+d <- as_tsibble(AirPassengers)
+train <- d[1:132, ]
+models <- model(train,
+  STM = TD_stm(value),
+  OTM = TD_otm(value),
+  DSTM = TD_dstm(value),
+  DOTM = TD_dotm(value, control = list(maxit = 2000))
+)
+generics::glance(models)
+set.seed(42)
+fc <- forecast(models, h = 12)
+accuracy(fc, d)
+```
+
+A nonzero convergence code calls for checking the fit. Increasing
+`maxit` is optional and may change forecasts.
+
+## Recover the traditional forecast after taking logs
+
+The median of the lognormal distribution equals the exponentiated
+projection. The mean also depends on the simulated variance, so it can
+be much larger at long horizons.
+
+```{r}
+logged <- model(train, DOTM = TD_dotm(value, lambda = 0))
+set.seed(42)
+pred <- forecast(logged, h = 12,
+                 point_forecast = list(.mean = mean, .median = median))
+head(hilo(pred, level = 95))
+traditional <- dotm(window(AirPassengers, end = c(1959, 12)),
+                    h = 12, lambda = 0, level = NULL)
+stopifnot(isTRUE(all.equal(pred$.median, as.numeric(traditional$mean))))
+```
+
+## Does bagging improve accuracy?
+
+Compare forecasts on the same holdout. The block length is in observations.
+Here each of ten histories contributes 1,000 paths per horizon. Use more
+histories and repeat across seeds before choosing a block length.
+
+```{r}
+set.seed(42)
+bags <- model(train,
+  DOTM = TD_dotm(value),
+  short = TD_bagged_dotm(value, num_bootstrap = 10, bs_bootstrap = 6),
+  long = TD_bagged_dotm(value, num_bootstrap = 10, bs_bootstrap = 12))
+set.seed(123)
+results <- accuracy(forecast(bags, h = 12), d)
+results[, c(".model", "MAE", "RMSE")]
+glance(bags[, c("short", "long")])[, c(".model", "converged", "non_converged")]
+```
+
+For a bagged model with several histories, the mean and median come
+from the same pooled sample after reversing any internal Box-Cox
+transformation. Use `tidy()` to identify components with nonzero
+convergence codes. They still contribute to the forecast.
+
+## Supply future regressors
+
+Suppose a known promotion occurs every six months. The flag below is
+illustrative. Each future date needs a regressor value, even when the
+promotion is inactive.
+
+```{r}
+train$promo <- as.numeric(seq_len(nrow(train)) %% 6 == 0)
+reg <- model(train, STM = TD_stm(value ~ promo))
+future <- new_data(train, n = 12)
+future$promo <- as.numeric((nrow(train) + seq_len(12)) %% 6 == 0)
+set.seed(42)
+forecast(reg, new_data = future)
+```

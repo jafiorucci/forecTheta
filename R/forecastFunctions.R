@@ -92,6 +92,9 @@ twoTL <- function(y, h, level, s_type, s_test, par_ini, estimation, lower, upper
   fq <- frequency(y)
   if (!is.null(lambda)) {
     if (lambda == "auto") lambda <- BoxCox.lambda(y, lower=0, upper=1)
+    if (lambda < 0)
+      warning("Negative lambda can produce undefined forecasts and intervals. Consider lambda = 0.",
+              call.=FALSE)
     y <- BoxCox(y, lambda)
   }
   npar <- if (standard) 2L else 3L
@@ -205,6 +208,11 @@ twoTL <- function(y, h, level, s_type, s_test, par_ini, estimation, lower, upper
     colnames(paths) <- paste0("sample", seq_len(nSample))
     out$matForec.sample <- future_series(paths)
   }
+  if (is.null(lambda) || lambda >= 0) out$median <- out$mean
+  if (length(level)) {
+    out$variance <- ts(apply(out$matForec.sample, 1, stats::var),
+                       start=start(out$mean), frequency=fq)
+  }
   out$tests <- matrix(c(nonlinear, normality), ncol=1,
                       dimnames=list(c("tnn-test","shapiro-test"), "p.value"))
   # Keep diagnostics available without warning or refitting in batch jobs.
@@ -304,175 +312,120 @@ stm <- function(y, h=5, level=c(80,90,95),
 
 
 ############ Bagged Models #####################################################
-bagged_twoTL <- function(y, h, level,
-                        num_bootstrap = 1,   # number of bootstrap replication
-                        bs_bootstrap = NULL, # bootstrap block size
-                        s_type, ## s_type = c("additive","multiplicative","stl")
-                        s_test, ## s_test = c("default","unit_root",TRUE, FALSE)
-                        par_ini, estimation, lower, upper, opt.method, dynamic,
-                        xreg=NULL, ## Disabled as it is not handled in bld.mbb.bootstrap()
-                        lambda=NULL, standard=FALSE
-                        )
-{
-
-  nSample = 10000
-  y_bagged = list(y)
-  theta_horizon(num_bootstrap)
-  if(num_bootstrap > 1 ){
-
-    if (!is.null(bs_bootstrap)) {
-      theta_horizon(bs_bootstrap)
-      if (bs_bootstrap>length(y)) stop("Block size exceeds series length.")
-    }
-    y_bagged = bld.mbb.bootstrap(y, num=num_bootstrap, block_size=bs_bootstrap)
-    nSample = max(ceiling(nSample/num_bootstrap), 2L)
+# One history is always the observed series. All components have equal weight.
+theta_bootstrap <- function(y, B, block) {
+  theta_horizon(B)
+  if (B == 1L) return(list(y))
+  if (!is.null(block)) {
+    theta_horizon(block)
+    if (block > length(y)) stop("Block size exceeds series length.")
   }
+  bld.mbb.bootstrap(y, num=B, block_size=block)
+}
 
-  if(num_bootstrap>1 && is.null(level)){level=c(80,90,95);} ## important for running bagging
+theta_draws <- function(B) max(ceiling(10000 / B), 2L)
 
-  y_i = NULL
-  models = foreach(y_i = y_bagged) %do% {
+theta_bagged_paths <- function(states, h, future=NULL) {
+  draws <- theta_draws(length(states))
+  do.call(cbind, lapply(states, theta_project, h=h, draws=draws, future=future))
+}
 
-      fit = twoTL(y=y_i, h=h, level=level, s_type=s_type, s_test=s_test,
-              par_ini=par_ini, estimation=estimation, lower=lower, upper=upper,
-              opt.method=opt.method, dynamic=dynamic, xreg=xreg, lambda=lambda,
-              nSample=nSample, standard=standard)
-
-      fit
+# h=NULL defers all simulation until forecast() in the tidyverts interface.
+theta_bagged_fit <- function(y, fn, args, h=NULL, level=NULL) {
+  B <- if (is.null(args$num_bootstrap)) 100L else args$num_bootstrap
+  histories <- theta_bootstrap(y, B, args$bs_bootstrap)
+  args$num_bootstrap <- args$bs_bootstrap <- NULL
+  standard <- identical(fn, stm) || identical(fn, dstm)
+  if (is.null(args$par_ini)) {
+    ell <- if (is.null(args$lambda)) y[1]/2 else initial_level(y, args$lambda)
+    args$par_ini <- c(ell, 0.5, if (!standard) 2)
   }
-
-  out = models[[1]]
-  out$num_bootstrap = num_bootstrap
-
-  if( num_bootstrap == 1 ){
-    out$matForec.sample = NULL
-    return(out);
+  if (!is.null(h)) theta_horizon(h)
+  single <- B == 1L && !is.null(h)
+  states <- vector("list", B)
+  diagnostics <- vector("list", B)
+  # Preserve the interleaving of fitting and simulation for stochastic optimisers.
+  interleave <- !is.null(h) && B > 1L && identical(args$opt.method, "SANN")
+  if (interleave) paths <- vector("list", B)
+  for (i in seq_len(B)) {
+    f <- do.call(fn, c(list(y=histories[[i]], h=if (single) h else 1L,
+                            level=if (single) level else NULL), args))
+    if (i == 1L) out <- f
+    states[[i]] <- f$states[[1]]
+    if (interleave) paths[[i]] <- theta_project(states[[i]], h, theta_draws(B))
+    diagnostics[[i]] <- c(as.numeric(f$par), if (is.null(f$lambda)) NA_real_ else f$lambda,
+                          f$convergence, unname(f$counts[1]))
   }
+  d <- do.call(rbind, diagnostics)
+  out$bootstrap <- data.frame(component=seq_len(B), original=seq_len(B)==1L,
+    ell0=d[,1], alpha=d[,2], theta=d[,3], lambda=d[,4],
+    convergence=as.integer(d[,5]), evaluations=as.integer(d[,6]))
+  out$num_bootstrap <- B
+  out$states <- states
+  out$matForec.sample <- NULL
+  if (standard) out$par <- out$par[c("ell0","alpha"),,drop=FALSE]
+  if (B == 1L) return(out)
 
-  # bs_means = foreach(fit = models, .combine=cbind) %do% { fit$mean; }
-  # colnames(bs_means) = paste0("m", 1:ncol(bs_means) )
-  # bs_means_mean = ts(rowMeans(bs_means), start=start(bs_means), frequency = frequency(y))
-  # bs_means_median = apply(X=bs_means, MARGIN=1, FUN=quantile,  probs=0.5)
-  # bs_means_median = ts(bs_means_median, start=start(bs_means), frequency = frequency(y))
-  # out$bs_means_mean = bs_means_mean
-  # out$bs_means_median = bs_means_median
+  out$method <- paste("Bagged", out$method)
+  out$likelihood <- out$tests <- out$mean <- out$median <- NULL
+  if (is.null(h)) return(out)
 
-  bs_strapolations = foreach(fit = models, .combine=cbind) %do% { fit$matForec.sample; }
-  colnames(bs_strapolations) = paste0("m", 1:ncol(bs_strapolations) )
-  bs_st_mean = ts(rowMeans(bs_strapolations), start=start(out$mean), frequency = frequency(y))
-  bs_st_median = apply(X=bs_strapolations, MARGIN=1, FUN=quantile,  probs=0.5)
-  bs_st_median = ts(bs_st_median, start=start(out$mean), frequency = frequency(y))
-
-  out$states <- lapply(models,function(m) m$states[[1]])
-  out$likelihood <- NULL
-  out$mean = bs_st_mean
-  out$median =  bs_st_median
-
-  quantiles = bootstrap_quantiles( bs_series=bs_strapolations, level=level )
-  quantiles = ts( quantiles, start = end(y) + c(0, 1), frequency = frequency(y))
-  nn = length(level)
-  out$lower = quantiles[, 2*(1:nn)-1, drop=F]
-  out$upper = quantiles[, 2*(1:nn), drop=F]
-
-  out$matForec.sample = NULL
-  out$tests = NULL
-
-  return(out)
+  if (is.null(level)) level <- c(80, 90, 95)
+  level <- theta_levels(level)
+  pooled <- if (interleave) do.call(cbind, paths) else theta_bagged_paths(states, h)
+  series <- function(x) ts(x, start=end(y)+c(0,1), frequency=frequency(y))
+  out$mean <- series(rowMeans(pooled))
+  out$median <- series(apply(pooled, 1, median))
+  out$variance <- series(apply(pooled, 1, stats::var))
+  out$level <- level
+  bounds <- series(bootstrap_quantiles(pooled, level))
+  out$lower <- bounds[, 2*seq_along(level)-1, drop=FALSE]
+  out$upper <- bounds[, 2*seq_along(level), drop=FALSE]
+  out
 }
 
-
-
-
-bagged_dotm <- function(y, h=5, level=c(80,90,95),
-                 num_bootstrap = 100,   # number of bootstrap replication
-                 bs_bootstrap = NULL, # bootstrap block size
-                 s_type="multiplicative",
-                 s_test="default",
-                 lambda=NULL, par_ini=c(y[1]/2, 0.5, 2), estimation=TRUE,
-                 lower=c(-1e+10, 0.1, 1.0), upper=c(1e+10, 0.99, 1e+10),
-                 opt.method="Nelder-Mead" ){
-
-  if (missing(par_ini) && !is.null(lambda)) par_ini[1] <- initial_level(y, lambda)
-  out =  bagged_twoTL( y=y, h=h, level=level,
-                       num_bootstrap = num_bootstrap, bs_bootstrap = bs_bootstrap,
-                       s_type=s_type, s_test=s_test, par_ini=par_ini,
-                       estimation=estimation, lower=lower, upper=upper, opt.method=opt.method,
-                       dynamic=TRUE, xreg=NULL, lambda=lambda)
-
-  out$method = "Dynamic Optimised Theta Model"
-  if(out$num_bootstrap > 1){ out$method = paste("Bagged", out$method); }
-
-  return(out)
+bagged_dotm <- function(y, h=5, level=c(80,90,95), num_bootstrap=100,
+                        bs_bootstrap=NULL, s_type="multiplicative", s_test="default",
+                        lambda=NULL, par_ini=c(y[1]/2, 0.5, 2), estimation=TRUE,
+                        lower=c(-1e+10, 0.1, 1.0), upper=c(1e+10, 0.99, 1e+10),
+                        opt.method="Nelder-Mead", control=list()) {
+  theta_bagged_fit(y, dotm, list(num_bootstrap=num_bootstrap, bs_bootstrap=bs_bootstrap,
+    s_type=s_type, s_test=s_test, lambda=lambda, par_ini=if (!missing(par_ini)) par_ini,
+    estimation=estimation, lower=lower, upper=upper, opt.method=opt.method, control=control),
+    h=h, level=level)
 }
 
-bagged_dstm <- function(y, h=5, level=c(80,90,95),
-                 num_bootstrap = 100,   # number of bootstrap replication
-                 bs_bootstrap = NULL, # bootstrap block size
-                 s_type="multiplicative", s_test="default",
-                 lambda=NULL, par_ini=c(y[1]/2, 0.5),estimation=TRUE,
-                 lower=c(-1e+10, 0.1), upper=c(1e+10, 0.99),
-                 opt.method="Nelder-Mead"){
-
-  if (missing(par_ini) && !is.null(lambda)) par_ini[1] <- initial_level(y, lambda)
-  out =  bagged_twoTL( y=y, h=h, level=level,
-                       num_bootstrap = num_bootstrap, bs_bootstrap = bs_bootstrap,
-                       s_type=s_type, s_test=s_test, par_ini=par_ini, standard=TRUE,
-                       estimation=estimation, lower=lower, upper=upper,
-                       opt.method=opt.method, dynamic=TRUE, xreg=NULL, lambda=lambda)
-
-  out$method = "Dynamic Standard Theta Model"
-  if(out$num_bootstrap > 1){ out$method = paste("Bagged", out$method); }
-  out$par = as.matrix(out$par[c('ell0','alpha'),])
-  colnames(out$par) = 'MLE'
-
-  return(out)
+bagged_dstm <- function(y, h=5, level=c(80,90,95), num_bootstrap=100,
+                        bs_bootstrap=NULL, s_type="multiplicative", s_test="default",
+                        lambda=NULL, par_ini=c(y[1]/2, 0.5), estimation=TRUE,
+                        lower=c(-1e+10, 0.1), upper=c(1e+10, 0.99),
+                        opt.method="Nelder-Mead", control=list()) {
+  theta_bagged_fit(y, dstm, list(num_bootstrap=num_bootstrap, bs_bootstrap=bs_bootstrap,
+    s_type=s_type, s_test=s_test, lambda=lambda, par_ini=if (!missing(par_ini)) par_ini,
+    estimation=estimation, lower=lower, upper=upper, opt.method=opt.method, control=control),
+    h=h, level=level)
 }
 
-
-bagged_otm <- function(y, h=5, level=c(80,90,95),
-                num_bootstrap = 100,   # number of bootstrap replication
-                bs_bootstrap = NULL, # bootstrap block size
-                s_type="multiplicative", s_test="default",
-                lambda=NULL, par_ini=c(y[1]/2, 0.5, 2.0), estimation=TRUE,
-                lower=c(-1e+10, 0.1, 1.0), upper=c(1e+10, 0.99, 1e+10),
-                opt.method="Nelder-Mead"){
-
-  if (missing(par_ini) && !is.null(lambda)) par_ini[1] <- initial_level(y, lambda)
-  out = bagged_twoTL( y=y, h=h, level=level,
-                      num_bootstrap = num_bootstrap, bs_bootstrap = bs_bootstrap,
-                      s_type=s_type, s_test=s_test,
-                      par_ini=par_ini, estimation=estimation, lower=lower,
-                      upper=upper, opt.method=opt.method, dynamic=FALSE, xreg=NULL,
-                      lambda=lambda)
-
-  out$method = "Optimised Theta Model"
-  if(out$num_bootstrap > 1){ out$method = paste("Bagged", out$method); }
-
-  return(out)
+bagged_otm <- function(y, h=5, level=c(80,90,95), num_bootstrap=100,
+                        bs_bootstrap=NULL, s_type="multiplicative", s_test="default",
+                        lambda=NULL, par_ini=c(y[1]/2, 0.5, 2), estimation=TRUE,
+                        lower=c(-1e+10, 0.1, 1.0), upper=c(1e+10, 0.99, 1e+10),
+                        opt.method="Nelder-Mead", control=list()) {
+  theta_bagged_fit(y, otm, list(num_bootstrap=num_bootstrap, bs_bootstrap=bs_bootstrap,
+    s_type=s_type, s_test=s_test, lambda=lambda, par_ini=if (!missing(par_ini)) par_ini,
+    estimation=estimation, lower=lower, upper=upper, opt.method=opt.method, control=control),
+    h=h, level=level)
 }
 
-bagged_stm <- function(y, h=5, level=c(80,90,95),
-                num_bootstrap = 100,   # number of bootstrap replication
-                bs_bootstrap = NULL, # bootstrap block size
-                s_type="multiplicative", s_test="default",
-                lambda=NULL, par_ini=c(y[1]/2, 0.5), estimation=TRUE,
-                lower=c(-1e+10, 0.1), upper=c(1e+10, 0.99),
-                opt.method="Nelder-Mead"){
-
-  if (missing(par_ini) && !is.null(lambda)) par_ini[1] <- initial_level(y, lambda)
-  out = bagged_twoTL( y=y, h=h, level=level,
-                      num_bootstrap = num_bootstrap, bs_bootstrap = bs_bootstrap,
-                      s_type=s_type, s_test=s_test,
-                      par_ini=par_ini, estimation=estimation, standard=TRUE,
-                      lower=lower, upper=upper,
-                      opt.method=opt.method, dynamic=FALSE, xreg=NULL, lambda=lambda)
-
-  out$method = "Standard Theta Model"
-  if(out$num_bootstrap > 1){ out$method = paste("Bagged", out$method); }
-  out$par = as.matrix(out$par[c('ell0','alpha'),])
-  colnames(out$par) = 'MLE'
-
-  return(out)
+bagged_stm <- function(y, h=5, level=c(80,90,95), num_bootstrap=100,
+                        bs_bootstrap=NULL, s_type="multiplicative", s_test="default",
+                        lambda=NULL, par_ini=c(y[1]/2, 0.5), estimation=TRUE,
+                        lower=c(-1e+10, 0.1), upper=c(1e+10, 0.99),
+                        opt.method="Nelder-Mead", control=list()) {
+  theta_bagged_fit(y, stm, list(num_bootstrap=num_bootstrap, bs_bootstrap=bs_bootstrap,
+    s_type=s_type, s_test=s_test, lambda=lambda, par_ini=if (!missing(par_ini)) par_ini,
+    estimation=estimation, lower=lower, upper=upper, opt.method=opt.method, control=control),
+    h=h, level=level)
 }
 ################################################################################
 

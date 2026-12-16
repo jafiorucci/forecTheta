@@ -20,22 +20,22 @@ Standard Theta Model (Fiorucci et al, 2016).
 bagged_dotm(y, h=5, level=c(80,90,95), num_bootstrap = 100, bs_bootstrap = NULL,
   s_type="multiplicative", s_test="default", lambda=NULL,
   par_ini=c(y[1]/2, 0.5, 2),	estimation=TRUE, lower=c(-1e+10, 0.1, 1.0),
-  upper=c(1e+10, 0.99, 1e+10), opt.method="Nelder-Mead")
+  upper=c(1e+10, 0.99, 1e+10), opt.method="Nelder-Mead", control=list())
 
 bagged_dstm(y, h=5, level=c(80,90,95), num_bootstrap = 100, bs_bootstrap = NULL,
   s_type="multiplicative", s_test="default", lambda=NULL, par_ini=c(y[1]/2, 0.5),
   estimation=TRUE, lower=c(-1e+10, 0.1), upper=c(1e+10, 0.99),
-  opt.method="Nelder-Mead")
+  opt.method="Nelder-Mead", control=list())
 
 bagged_otm(y, h=5, level=c(80,90,95), num_bootstrap = 100, bs_bootstrap = NULL,
   s_type="multiplicative", s_test="default", lambda=NULL, par_ini=c(y[1]/2, 0.5, 2),
   estimation=TRUE, lower=c(-1e+10, 0.1, 1.0), upper=c(1e+10, 0.99, 1e+10),
-  opt.method="Nelder-Mead")
+  opt.method="Nelder-Mead", control=list())
 
 bagged_stm(y, h=5, level=c(80,90,95), num_bootstrap = 100, bs_bootstrap = NULL,
   s_type="multiplicative", s_test="default", lambda=NULL, par_ini=c(y[1]/2, 0.5),
   estimation=TRUE, lower=c(-1e+10, 0.1), upper=c(1e+10, 0.99),
-  opt.method="Nelder-Mead")
+  opt.method="Nelder-Mead", control=list())
 }
 
 \arguments{
@@ -74,6 +74,8 @@ bagged_stm(y, h=5, level=c(80,90,95), num_bootstrap = 100, bs_bootstrap = NULL,
   \item{opt.method}{Optimiser for each component. \code{"Nelder-Mead"} and
     \code{"SANN"} penalise infeasible values. \code{"L-BFGS-B"} uses box
     constraints. See \code{\link{dotm}} for advice on checking a fit.}
+  \item{control}{Named list passed to \code{\link[stats]{optim}} for each
+    history, e.g. \code{list(maxit = 1000)}.}
 
 }
 \details{
@@ -92,11 +94,16 @@ with the corresponding single model before using a larger ensemble.
   A \code{thetaModel} object. With one history the forecast is that of
   the original component. See \code{\link{dotm}} for the common fields.
   \item{$num_bootstrap}{Number of histories.}
+  \item{$bootstrap}{One row per component with an original-series flag,
+    parameters, Box-Cox power, convergence code and function evaluations.}
+  \item{$variance}{Simulation variance on the original scale when paths
+    are generated.}
   \item{$states}{One terminal state for each history.}
   \item{$par, $fitted, $residuals, $convergence}{Results for the original
     history only. The convergence code does not summarise the other fits.}
   \item{$mean}{Point forecasts, using pooled means for multiple histories.}
-  \item{$median}{Pooled medians, available for multiple histories.}
+  \item{$median}{Pooled medians for multiple histories. With one history
+    and a non-negative or absent Box-Cox power, this equals \code{$mean}.}
   \item{$lower, $upper}{Prediction interval bounds when requested.}
 }
 
@@ -113,7 +120,7 @@ Fiorucci J.A., Pellegrini T.R., Louzada F., Petropoulos F., Koehler, A. (2016). 
 }
 
 \seealso{
-\code{\link{thetaMethods}},
+\code{\link{TD_bagged_dotm}}, \code{\link{thetaMethods}},
 \code{\link[forecTheta]{forecTheta-package}}, \code{\link[forecTheta]{dotm}},
 \code{\link[forecTheta]{dstm}}, \code{\link[forecTheta]{otm}},
 \code{\link[forecTheta]{stm}}
@@ -137,6 +144,8 @@ fit <- dotm(train, h = 12, level = NULL)
 
 set.seed(42)
 bag <- bagged_dotm(train, h = 12, num_bootstrap = 20)
+
+head(bag$bootstrap[, c("component", "convergence", "evaluations")])
 
 # Mean Absolute Error (MAE)
 c(DOTM          = mean(abs(test - fit$mean)),

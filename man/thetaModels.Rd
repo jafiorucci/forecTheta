@@ -61,7 +61,9 @@ stheta(y, h=5, s_type="multiplicative", s_test="default", s=NULL)
     \code{NULL} leaves the scale unchanged. For positive data with increasing
     variability, try \code{0} (logarithm) or \code{"auto"} (a power selected
     between zero and one). Avoid multiplicative adjustment if transformed
-    values are zero or negative.}
+    values are zero or negative. Negative powers can produce undefined
+    forecasts and intervals. Use \code{lambda = 0} for strictly positive
+    interval bounds with positive data.}
   \item{par_ini}{Starting values in the order \code{c(ell0, alpha)} for STM
     and DSTM or \code{c(ell0, alpha, theta)} for OTM and DOTM. Append one
     coefficient per regressor in column order, or omit all coefficients to
@@ -133,7 +135,13 @@ This version allows bagging to be used in conjunction with these models, see \co
 	\item{$weights }{The estimated weights values.}
     \item{$fitted }{A time series element with the fitted points.}
     \item{$residuals }{A time series element with the residual points.}
-    \item{$mean}{The forecasting values.}
+  \item{$mean}{Traditional point forecasts, back-transformed without bias adjustment.}
+  \item{$median}{Same point forecasts for STM, OTM, DSTM and DOTM with
+    no transformation or non-negative power. These are the medians of
+    the predictive distributions used by \code{\link{TD_dotm}}.}
+  \item{$variance}{Sample variance across simulated paths at each horizon
+    on the original scale, when intervals are requested for these four models.}
+  \item{$matForec.sample}{Simulated paths, one per column, when available.}
 	\item{$level}{The levels for prediction intervals.}
 	\item{$lower}{Lower limits for prediction intervals.}
 	\item{$upper}{Upper limits for prediction intervals.}

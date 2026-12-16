@@ -14,7 +14,7 @@ This package provides functions for forecasting univariate time series using sev
 	\tabular{ll}{
 		Package: \tab forecTheta\cr
 		Type: \tab Package\cr
-		Version: \tab 3.0.7\cr
+		Version: \tab 3.1.0\cr
 		Date: \tab 2026-12-16\cr
 		License: \tab GPL (>=2.0) \cr
 	}
@@ -22,6 +22,9 @@ This package provides functions for forecasting univariate time series using sev
 	%%~~ An overview of how to use the package, including the most important ~~
 	%%~~ functions ~~
 	\code{dotm(y, h)}
+
+	See \code{\link{TD_dotm}} and \code{\link{TD_bagged_dotm}} for fitting
+  individual and bagged Theta models to tsibbles.
 
 	\code{bagged_dotm(y, h)}
 

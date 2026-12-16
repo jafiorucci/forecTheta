@@ -10,7 +10,7 @@ importFrom("graphics", "legend", "plot", "points", "polygon")
 
 importFrom("parallel","mclapply")
 
-importFrom("foreach","%do%","foreach")
+
 
 importFrom(
   "forecast","snaive", "mstl", "BoxCox.lambda", "BoxCox", "InvBoxCox",
@@ -43,3 +43,15 @@ S3method(tidy,thetaModel)
 S3method(glance,thetaModel)
 S3method(augment,thetaModel)
 importFrom(stats,coef,nobs,logLik,residuals,fitted,simulate)
+
+export(TD_stm,TD_otm,TD_dstm,TD_dotm)
+export(TD_bagged_stm,TD_bagged_otm,TD_bagged_dstm,TD_bagged_dotm)
+S3method(forecast,td_theta)
+S3method(fitted,td_theta)
+S3method(residuals,td_theta)
+S3method(tidy,td_theta)
+S3method(glance,td_theta)
+S3method(fabletools::model_sum,td_theta)
+S3method(fabletools::report,td_theta)
+S3method(generics::refit,td_theta)
+S3method(generics::generate,td_theta)

@@ -1,46 +1,71 @@
-Version 3.0.7 (16 Dec 2026)
-  * Allow stm(), otm(), dstm() and dotm() to pass control options to
-    optim(). Keep the existing defaults and do not retry automatically.
-  * Report evaluation counts and optimiser messages alongside convergence
-    codes. Show nonzero codes in printed summaries.
-  * Group M3 examples and benchmarks by the period of each series and use
-    its own forecast horizon. Keep equal weight per forecast date.
-  * Clarify parameter choices, convergence checks and bootstrap settings.
+Version 3.1.0 (16 Dec 2026)
 
-Version 3.0.6 (15 Dec 2026)
-  * Add forecast, accuracy, simulation, likelihood and tidy methods, plus
-    a vignette on evaluating forecasts on held-out observations.
-  * Use the conditional likelihood for information criteria. Exclude fixed
+  Changes since 3.0, including the 3.0.1-3.0.7 updates listed below.
+
+  Tidyverts interface
+  * Add TD_stm(), TD_otm(), TD_dstm() and TD_dotm() for tsibbles via
+    fabletools, with formula regressors and predictive distributions.
+    Estimate variance from 10,000 paths on the fitting scale after
+    restoring seasonality. Use the predictive median to recover the
+    traditional Box-Cox point forecast.
+  * Add TD_bagged_stm(), TD_bagged_otm(), TD_bagged_dstm() and
+    TD_bagged_dotm(). Pool equal numbers of original-scale paths from
+    each history for empirical forecasts. Select one history per generated
+    trajectory. With one history use the individual TD_* distribution.
+  * Report component estimates in tidy() and ensemble convergence in
+    glance(). Illustrate forecast errors and prediction intervals in the
+    help examples and add a tidyverts vignette.
+
+  Estimation and simulation
+  * Share theta_ssm() across fitting, forecasting and simulation in twoTL().
+    Keep static trends fixed and update dynamic slopes using the previous
+    mean when simulating future paths.
+  * Fix theta at exactly 2 in STM and DSTM, including bagged variants.
+    Optimise only the initial level, smoothing parameter and any regressors.
+  * Initialise the default level on the Box-Cox scale when applicable.
+    Return fitted values, residuals and simulation variance on the original
+    scale. Expose the median for individual models. Warn on negative
+    Box-Cox powers and reject them in TD_*.
+  * Check for two complete cycles before seasonal decomposition.
+  * Pass control options to optim() in individual and bagged models.
+    Retain optimiser defaults without automatic retries. Report evaluation
+    counts and optimiser messages alongside convergence codes. Show
+    nonzero codes in printed summaries.
+
+  Bagging
+  * Share fitting and simulation routines across both interfaces.
+    Forward bs_bootstrap to the block bootstrap and pool at least
+    10,000 paths. Return component diagnostics in $bootstrap and pooled
+    variance in $variance.
+
+  Model evaluation
+  * Add S3 methods for forecasting, accuracy, simulation, likelihood and
+    tidy summaries, plus a vignette on evaluation using held-out data.
+  * Use conditional likelihood for information criteria. Exclude fixed
     theta from the parameter count and retain n observations for static
     models and n - 2 for dynamic models.
-  * Pass bs_bootstrap to the block bootstrap and pool at least 10,000 paths.
-  * Initialise the default level on the Box-Cox scale when applicable and
-    return fitted values and residuals on the original scale.
   * Evaluate intervals against held-out observations and scale MSIS using
     seasonal differences from the training series.
-  * Check for two complete cycles before seasonal decomposition.
-  * Import dependencies explicitly. To use forecast, tseries or foreach
-    functions directly, attach the package or use qualified calls.
-  * Require R >= 4.1.0 and forecast >= 9.0.1.
+  * Group M3 examples and benchmarks by period and use each series' own
+    forecast horizon. Give each forecast date equal weight. Clarify
+    parameter choices, convergence checks and bootstrap settings.
 
-Version 3.0.5 (15 Dec 2026)
-  * Refactor twoTL() to share theta_ssm() across fitting, forecasting and
-    simulation. Keep static trends fixed and update dynamic slopes using
-    the previous mean when simulating future paths.
-  * Fix theta at exactly 2 in STM and DSTM, including their bagged variants.
-    Optimise only the initial level, smoothing parameter and any regressors.
+  Dependencies
+  * Require R >= 4.1.0 and forecast >= 9.0.1. Import dependencies
+    explicitly and remove the foreach dependency. Scripts that call
+    forecast, tseries or foreach functions directly must attach the
+    corresponding package or qualify the calls.
 
-Version 3.0.4 (30 Oct 2026)
-  * Fixed issue in regressor variable parameters within the stm and dstm. Thanks jdclarke5.
+  Earlier fixes in the 3.0 series
+  * 3.0.4 (30 Oct 2026) Correct regressor parameters in STM and DSTM.
+    Thanks to jdclarke5.
+  * 3.0.3 (15 Jun 2026) Suppress the residual non-normality alert.
+  * 3.0.2 (07 Oct 2025) Disable xreg in bagged models because
+    bld.mbb.bootstrap() does not handle regressors.
+  * 3.0.1 (12 Sep 2025) Fix handling of a single regressor.
 
-Version 3.0.3 (15 Jun 2026)
-  * Disabling the alert about residuals not be normal distribution.
-
-Version 3.0.2 (07 Oct 2025)
-  * Disabled xreg in bagged models as it is not handled in bld.mbb.bootstrap().
-
-Version 3.0.1 (12 Sep 2025)
-  * fixed an issue for univariate xreg
+  The entries above incorporate the development updates from 3.0.5 and
+  3.0.6 (15 Dec 2026) and 3.0.7 (16 Dec 2026).
 
 Version 3.0 (20 may 2025)
   * included MSIS and ACD metrics for prediction interval evaluation
