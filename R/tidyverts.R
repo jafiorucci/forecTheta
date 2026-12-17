@@ -3,6 +3,7 @@ TD_stm <- function(formula, ...) td_definition("stm", substitute(formula), paren
 TD_otm <- function(formula, ...) td_definition("otm", substitute(formula), parent.frame(), ...)
 TD_dstm <- function(formula, ...) td_definition("dstm", substitute(formula), parent.frame(), ...)
 TD_dotm <- function(formula, ...) td_definition("dotm", substitute(formula), parent.frame(), ...)
+TD_auto_theta <- function(formula, ...) td_definition("auto.theta", substitute(formula), parent.frame(), ...)
 
 TD_bagged_stm <- function(formula, ...) td_definition("bagged_stm", substitute(formula), parent.frame(), ...)
 TD_bagged_otm <- function(formula, ...) td_definition("bagged_otm", substitute(formula), parent.frame(), ...)
@@ -17,8 +18,10 @@ td_definition <- function(.method, .formula, .caller, ..., period=NULL) {
   force(.caller)
   args <- list(...)
   bagged <- startsWith(.method, "bagged_")
-  fn <- switch(sub("^bagged_", "", .method), stm=stm, otm=otm, dstm=dstm, dotm=dotm)
-  allowed <- setdiff(names(formals(fn)), c("y", "h", "level", "xreg"))
+  fn <- switch(sub("^bagged_", "", .method), stm=stm, otm=otm, dstm=dstm,
+               dotm=dotm, auto.theta=auto.theta)
+  allowed <- setdiff(names(formals(stm)), c("y", "h", "level", "xreg"))
+  if (identical(fn, auto.theta)) allowed <- c(allowed, "models", "ic", "retry")
   if (bagged) allowed <- c(setdiff(allowed, "s"), "num_bootstrap", "bs_bootstrap")
   if (length(args) && (is.null(names(args)) || any(!names(args) %in% allowed)))
     stop("Use named model options, formula regressors and forecast(h = ...) or new_data.")
@@ -147,6 +150,14 @@ glance.td_theta <- function(x, ...) {
   out <- glance(f)
   out$convergence <- f$convergence
   out$evaluations <- unname(f$counts[1])
+  if (!is.null(f$selection)) {
+    winner <- f$selection[f$selection$selected, ]
+    out$selected <- f$selected
+    out$ic <- f$ic
+    out$selection_score <- winner[[switch(f$ic, aicc="AICc", aic="AIC", bic="BIC")]]
+    out$selection_n <- winner$n
+    out$approximate <- f$approximate
+  }
   if (x$bagged) {
     codes <- f$bootstrap$convergence
     out$num_bootstrap <- length(codes)
@@ -160,6 +171,12 @@ glance.td_theta <- function(x, ...) {
 }
 model_sum.td_theta <- function(x) x$fit$method
 report.td_theta <- function(object, ...) {
+  if (!is.null(object$fit$selection)) {
+    f <- object$fit
+    cat("Selected", toupper(f$selected), "by", f$ic,
+        if (f$approximate) "(approximate scores on observations 3 to N)", "\n")
+    print(f$selection, row.names=FALSE)
+  }
   if (object$bagged) {
     d <- object$fit$bootstrap
     cat(nrow(d), "histories,", sum(d$convergence!=0, na.rm=TRUE),

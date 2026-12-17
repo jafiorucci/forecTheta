@@ -19,7 +19,7 @@ importFrom(
 
 importFrom("tseries","terasvirta.test", "kpss.test")
 
-export(dotm, dstm, otm, stm, expSmoot, otm.arxiv, stheta, plot.thetaModel, groe,
+export(auto.theta, dotm, dstm, otm, stm, expSmoot, otm.arxiv, stheta, plot.thetaModel, groe,
        fixOrig, rolOrig,  errorMetric, bagged_dotm, bagged_dstm, bagged_otm,
        bagged_stm, seasonal_test, PI_eval)
 
@@ -44,7 +44,7 @@ S3method(glance,thetaModel)
 S3method(augment,thetaModel)
 importFrom(stats,coef,nobs,logLik,residuals,fitted,simulate)
 
-export(TD_stm,TD_otm,TD_dstm,TD_dotm)
+export(TD_stm,TD_otm,TD_dstm,TD_dotm,TD_auto_theta)
 export(TD_bagged_stm,TD_bagged_otm,TD_bagged_dstm,TD_bagged_dotm)
 S3method(forecast,td_theta)
 S3method(fitted,td_theta)

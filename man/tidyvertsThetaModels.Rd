@@ -42,6 +42,8 @@ estimate the trend and the Theta parameter.
   \code{TD_dotm()} \tab Dynamic \tab Estimated
 }
 
+For automatic selection per series, see \code{\link{TD_auto_theta}}.
+
 \strong{Preparing the data.} Each key identifies a separate series with
 a regular index and complete, finite observations. For example, a product
 key and a monthly index yield one fit per product and model. By default

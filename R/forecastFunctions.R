@@ -76,6 +76,32 @@ bootstrap_quantiles <- function( bs_series, level ){
 }
 
 
+theta_season <- function(y, s_type) {
+  if (s_type == "stl") mstl(y)[,3] else decompose(y, type=s_type)$seasonal
+}
+
+# Simulate on the fitting scale and restore quantiles before returning.
+theta_intervals <- function(out, level, draws) {
+  state <- out$states[[1]]
+  h <- length(out$mean)
+  season <- if (length(state$season)) rep_len(state$season, h)
+  lambda <- state$lambda
+  state$season <- state$lambda <- NULL
+  restore <- function(x) ts(theta_restore(x, season, state$multiply, lambda),
+                            start=start(out$mean), frequency=frequency(out$y))
+  paths <- theta_project(state, h, draws)
+  bounds <- restore(bootstrap_quantiles(paths, level))
+  out$level <- level
+  out$lower <- bounds[, 2*seq_along(level)-1, drop=FALSE]
+  out$upper <- bounds[, 2*seq_along(level), drop=FALSE]
+  colnames(paths) <- paste0("sample", seq_len(draws))
+  out$matForec.sample <- restore(paths)
+  if (is.null(lambda) || lambda >= 0) out$median <- out$mean
+  out$variance <- ts(apply(out$matForec.sample, 1, stats::var),
+                     start=start(out$mean), frequency=frequency(out$y))
+  out
+}
+
 twoTL <- function(y, h, level, s_type, s_test, par_ini, estimation, lower, upper,
                   opt.method, dynamic, xreg=NULL, lambda=NULL, nSample=10000, s=NULL,
                   standard=FALSE, control=list()) {
@@ -116,7 +142,7 @@ twoTL <- function(y, h, level, s_type, s_test, par_ini, estimation, lower, upper
   if (fq < 3) s_type <- "None"
   if (seasonal_test(y, s_test)) {
     s_type <- match.arg(s_type, c("additive", "multiplicative", "stl"))
-    season <- if (s_type == "stl") mstl(y)[,3] else decompose(y, type=s_type)$seasonal
+    season <- theta_season(y, s_type)
     y <- if (s_type == "multiplicative") y/season else y-season
   }
   nonlinear <- terasvirta.test(y)$p.value
@@ -163,12 +189,7 @@ twoTL <- function(y, h, level, s_type, s_test, par_ini, estimation, lower, upper
   state$beta <- par[-(1:3)]
   state["future"] <- list(if (!is.null(xreg)) xreg[-seq_len(n), , drop=FALSE])
 
-  # Compute quantiles before inverse Box-Cox, as in the original fit.
   point <- as.numeric(theta_project(state, h))
-  if (length(level)) {
-    paths <- theta_project(state, h, nSample)
-    bounds <- bootstrap_quantiles(paths, level)
-  }
   if (length(season)) {
     state$season <- as.numeric(tail(season, fq))
     state$multiply <- s_type == "multiplicative"
@@ -199,19 +220,8 @@ twoTL <- function(y, h, level, s_type, s_test, par_ini, estimation, lower, upper
   out$mean <- future_series(point)
   # Preserve the name assigned by the original seasonal ts arithmetic.
   if (length(season) && h == 1L) names(out$mean) <- "s_forec"
-  if (length(level)) {
-    out$level <- level
-    bounds <- future_series(bounds)
-    out$lower <- bounds[, 2*seq_along(level)-1, drop=FALSE]
-    out$upper <- bounds[, 2*seq_along(level), drop=FALSE]
-    colnames(paths) <- paste0("sample", seq_len(nSample))
-    out$matForec.sample <- future_series(paths)
-  }
-  if (is.null(lambda) || lambda >= 0) out$median <- out$mean
-  if (length(level)) {
-    out$variance <- ts(apply(out$matForec.sample, 1, stats::var),
-                       start=start(out$mean), frequency=fq)
-  }
+  if (length(level)) out <- theta_intervals(out, level, nSample)
+  else if (is.null(lambda) || lambda >= 0) out$median <- out$mean
   out$tests <- matrix(c(nonlinear, normality), ncol=1,
                       dimnames=list(c("tnn-test","shapiro-test"), "p.value"))
   # Keep diagnostics available without warning or refitting in batch jobs.

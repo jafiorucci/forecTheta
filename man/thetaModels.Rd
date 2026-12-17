@@ -159,6 +159,7 @@ This version allows bagging to be used in conjunction with these models, see \co
 }
 
 \seealso{
+  \code{\link{auto.theta}},
 	\code{\link{thetaMethods}},
 	\code{\link[forecTheta]{forecTheta-package}},
 	\code{\link[forecTheta]{bagged_dotm}},
