@@ -1,3 +1,5 @@
+useDynLib(forecTheta, .registration=TRUE, .fixes="C_")
+
 importFrom(
   "stats", "acf","as.ts","decompose","end","frequency","is.ts","lm","median",
   "start","time","ts","lsfit","optim","quantile","rnorm","sd","shapiro.test",

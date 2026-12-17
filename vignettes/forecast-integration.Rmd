@@ -1,0 +1,151 @@
+---
+title: "Using forecTheta with the forecast package"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Using forecTheta with the forecast package}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+If you already use **forecast** with ETS or ARIMA models, you can use
+the same tools to plot, diagnose and evaluate Theta forecasts. We will
+compare forecasts issued in December 1958, then move the forecast origin
+forward one month at a time.
+
+## From a fitted model to a forecast
+
+```{r setup, message=FALSE, warning=FALSE}
+library(forecTheta)
+library(forecast)
+```
+
+```{r fit}
+train <- window(AirPassengers, end = c(1958, 12))
+test <- window(AirPassengers, start = c(1959, 1))
+h <- length(test)
+
+fit <- auto.theta(train, level = NULL)
+fit$selected
+class(fit)
+set.seed(42)
+fc <- forecast(fit, h = h, level = c(80, 95))
+class(fc)
+head(fc$mean)
+```
+
+`fit` holds the estimated states and selection table. `forecast()` calls
+the method for `thetaModel` and returns a standard `forecast` object.
+Here `level = NULL` skips interval simulation during selection. We request
+intervals only when we need them.
+
+## Change the horizon without refitting
+
+```{r horizon}
+short <- forecast(fit, h = 6, level = NULL)
+stopifnot(isTRUE(all.equal(as.numeric(short$mean), as.numeric(fc$mean[1:6]))))
+accuracy(fc, test)
+```
+
+Both forecasts start in January 1959. New observations require a new fit
+if you want to update the states or repeat automatic selection. Use
+`accuracy(fc, test)` to evaluate the extended horizon. Calling
+`accuracy(fit, test)` instead uses the forecasts originally stored in `fit`.
+
+## Inspect the residuals
+
+```{r diagnostics, fig.width=7, fig.height=4, fig.alt="Training residuals, autocorrelation and histogram for the selected Theta model."}
+checkresiduals(fit, test = FALSE)
+```
+
+Look for sustained patterns, changes in spread and autocorrelation near
+the seasonal lag of 12 months. The default Ljung-Box test in **forecast**
+9.0.1 uses zero model degrees of freedom for `thetaModel`. We use the
+graphical diagnostics here without assuming a Theta-specific correction.
+
+With Box-Cox transformations, `residuals(fit)` returns original-scale
+errors. For bagged fits, the in-sample residuals and training accuracy
+describe the original history component. Test accuracy evaluates the ensemble.
+
+## Compare Theta, ETS and ARIMA on the same dates
+
+The classical `thetaf()` provides a useful benchmark. Include DOTM to
+see how a fixed choice of model compares with automatic selection.
+We only need point forecasts for these accuracy measures.
+
+```{r comparison}
+forecasts <- list(
+  AutoTheta = fc,
+  DOTM = forecast(dotm(train, h = h, level = NULL)),
+  Theta = thetaf(train, h = h),
+  ETS = forecast(ets(train), h = h),
+  ARIMA = forecast(auto.arima(train), h = h)
+)
+metrics <- c("MAE", "RMSE", "MAPE", "MASE")
+scores <- t(vapply(forecasts, function(x) {
+  accuracy(x, test)["Test set", metrics]
+}, numeric(length(metrics))))
+round(scores[order(scores[, "MAE"]), ], 2)
+```
+
+The first row has the lowest MAE for these 24 observations. Rankings
+can change with the error measure and the dates used for evaluation.
+
+## Overlay forecasts with ggplot2
+
+Use `ggplot2::autoplot(fc)` to plot a single forecast and its intervals.
+To compare several forecasts, start with the last training year and use
+`autolayer()` to add each forecast and the actual observations.
+
+```{r overlays, fig.width=7, fig.height=4, fig.alt="Forecasts from AutoTheta, ETS and ARIMA overlaid on observed passenger counts."}
+if (requireNamespace("ggplot2", quietly = TRUE)) {
+  p <- ggplot2::autoplot(window(train, start = c(1958, 1))) +
+    ggplot2::autolayer(fc, series = "AutoTheta", PI = FALSE) +
+    ggplot2::autolayer(forecasts$ETS, series = "ETS", PI = FALSE) +
+    ggplot2::autolayer(forecasts$ARIMA, series = "ARIMA", PI = FALSE) +
+    ggplot2::autolayer(test, series = "Observed") +
+    ggplot2::labs(title = "Forecasts issued in December 1958",
+                  x = "Year", y = "Passengers (thousands)", colour = NULL)
+  print(p)
+}
+```
+
+## Compare accuracy by horizon with tsCV()
+
+A single forecast origin can hide differences between short and long
+horizons. Here the first fit uses 96 months and the training window grows
+by one month at each origin. `tsCV()` calls each function with the current
+training series and horizon. `auto.theta()` repeats selection at every origin.
+
+```{r cv}
+methods <- list(STM = stm, OTM = otm, DSTM = dstm, DOTM = dotm,
+                AutoTheta = auto.theta)
+errors <- lapply(methods, function(fn) {
+  tsCV(AirPassengers, forecastfunction = fn, h = 6, initial = 95,
+       level = NULL)
+})
+```
+
+Each column contains errors for one lead time. Some cells are missing
+because the future observation lies beyond the end of the series or a
+fit failed. Compare models on exactly the same origins within each horizon.
+
+```{r rmse, fig.width=7, fig.height=4, fig.alt="Root mean squared error for five Theta approaches at horizons one through six."}
+common <- Reduce("&", lapply(errors, is.finite))
+colSums(common)
+rmse <- sapply(errors, function(e) {
+  e[!common] <- NA_real_
+  sqrt(colMeans(e^2, na.rm = TRUE))
+})
+round(rmse, 2)
+cols <- c("#0072B2", "#D55E00", "#008060", "#904F99", "#333333")
+matplot(1:6, rmse, type = "b", lty = 1:5, pch = 1:5, col = cols,
+        xlab = "Months ahead", ylab = "RMSE (thousands of passengers)",
+        ylim = c(0, max(rmse) * 1.25))
+legend("topleft", colnames(rmse), col = cols, lty = 1:5, pch = 1:5,
+       ncol = 3, bty = "n", cex = .8)
+```
+
+This direct call works without external regressors. With regressors,
+`tsCV()` supplies training and future rows separately as `xreg` and
+`newxreg`. A wrapper must combine them in that order for a forecTheta fit.
+For interval evaluation, see `vignette("getting-started", package = "forecTheta")`.

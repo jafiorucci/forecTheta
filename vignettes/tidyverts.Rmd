@@ -19,10 +19,13 @@ Reserve the last twelve months of passenger counts for evaluation. The
 monthly index supplies the seasonal period. A keyed tsibble fits a separate
 model for each key.
 
-```{r}
+```{r packages, message=FALSE, warning=FALSE}
 library(forecTheta)
 library(tsibble)
 library(fabletools)
+```
+
+```{r models}
 d <- as_tsibble(AirPassengers)
 train <- d[1:132, ]
 models <- model(train,
@@ -39,6 +42,32 @@ accuracy(fc, d)
 
 A nonzero convergence code calls for checking the fit. Increasing
 `maxit` is optional and may change forecasts.
+
+## Select a model for each key
+
+Suppose we want six monthly forecasts for each of two UK lung disease
+mortality series. Each column of the original time series becomes a key.
+Fit two selection rules to each key. The default compares the dynamic
+models by AICc. The second rule compares static models by BIC.
+
+```{r by-key}
+deaths <- as_tsibble(cbind(mdeaths, fdeaths))
+choices <- model(deaths,
+  Dynamic = TD_auto_theta(value),
+  Static = TD_auto_theta(value, models = c("stm", "otm"), ic = "bic")
+)
+selection <- generics::glance(choices)
+selection[, c("key", ".model", "selected", "ic", "selection_score")]
+set.seed(42)
+predictions <- forecast(choices, h = 6)
+as.data.frame(predictions)[, c("key", ".model", "index", ".mean")]
+```
+
+The `.model` column identifies the selection rule and `selected` identifies
+the winning model. Compare scores only within a rule and series. To inspect
+all candidates for a single fit, use `report()`. With `models = "all"`,
+selection uses approximate scores on observations 3 to N. See
+`?TD_auto_theta` for the distinction between selection and fit statistics.
 
 ## Recover the traditional forecast after taking logs
 

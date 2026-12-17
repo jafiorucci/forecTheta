@@ -1,57 +1,19 @@
-# Fiorucci et al. (2016), equations 11-20. Work on the adjusted scale.
-# With y, return one-step fits and the terminal state. Otherwise continue
-# from that state, deterministically or with one simulated path per column.
+# Fiorucci et al. (2016), equations 11-20, on the adjusted scale.
 theta_ssm <- function(state, h = length(y), draws = 0L, y = NULL) {
   fitting <- !is.null(y)
-  a <- state$alpha
-  decay <- 1 - a
-  weight <- 1 - 1/state$theta
-  dynamic <- state$dynamic
-  A <- state$A
-  B <- state$B
-  ell <- state$ell
-  avg <- state$avg
-
-  if (fitting) {
-    ans <- numeric(h)
-    avg <- y[1]
-    if (dynamic) {
-      A <- avg
-      B <- 0
-      ans[1] <- avg
-    } else {
-      ans[1] <- ell + weight*(A + B)
-    }
-    ell <- a*avg + decay*ell
-    steps <- seq_len(h - 1L)
-  } else {
-    ans <- matrix(0, h, max(1L, draws))
-    steps <- seq_len(h)
-  }
-
-  for (j in steps) {
-    i <- if (fitting) j else state$n + j - 1L
-    mu <- ell + weight*(A*decay^i + B*(1 - decay^(i+1))/a)
-    if (fitting) {
-      ans[j+1L] <- mu
-      z <- y[j+1L]
-    } else {
-      z <- if (draws) mu + rnorm(draws, sd = state$sd) else mu
-      ans[j, ] <- z
-    }
-    ell <- a*z + decay*ell
-    # The slope uses the previous mean. Static trends stay fixed.
-    if (dynamic) B <- ((i-1)*B + 6*(z-avg)/(i+1))/(i+2)
-    if (dynamic || fitting) avg <- (i*avg + z)/(i+1)
-    if (dynamic) A <- avg - B*(i+2)/2
-  }
-
+  init <- fitting && state$dynamic
+  params <- c(state$alpha, state$theta, if (init) 0 else state$A,
+              if (init) 0 else state$B, state$ell, if (fitting) 0 else state$avg,
+              if (draws) state$sd else 0)
+  dims <- c(if (fitting) length(y) else state$n, h, draws, state$dynamic)
+  ans <- .Call(C_theta_ssm, as.double(params), as.integer(dims),
+               if (fitting) as.double(y))
   if (!fitting) return(ans)
-  state$A <- A
-  state$B <- B
-  state$ell <- ell
-  state$avg <- avg
-  list(mu = ans, state = state)
+  state$A <- ans[[2]][1]
+  state$B <- ans[[2]][2]
+  state$ell <- ans[[2]][3]
+  state$avg <- ans[[2]][4]
+  list(mu=ans[[1]], state=state)
 }
 
 # Undo adjustments in reverse order, preserving vector/matrix dimensions.

@@ -1,0 +1,163 @@
+---
+title: "Getting started with Theta models"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Getting started with Theta models}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+How many passengers will fly each month over the next two years?
+We will use monthly airline passenger counts to compare forecasts of
+both the number of passengers and the uncertainty around that number.
+
+## Reserve the last two years
+
+Imagine that it is December 1958. Keep 1959 and 1960 out of the seasonal
+test, the transformation and the model fits. Passenger counts are in thousands.
+
+```{r training, fig.width=7, fig.height=3.5, fig.alt="Passenger counts rise through 1958 with increasingly large seasonal swings."}
+library(forecTheta)
+train <- window(AirPassengers, end = c(1958, 12))
+actual <- window(AirPassengers, start = c(1959, 1))
+h <- length(actual)
+plot(train, xlab = "Year", ylab = "Passengers (thousands)")
+seasonal_test(train)
+```
+
+The seasonal swings grow with the level. We will use multiplicative
+seasonal adjustment throughout and investigate whether a Box-Cox
+transformation improves the forecasts.
+
+## Choose a trend and a Theta parameter
+
+A static model estimates a single straight trend over the training sample.
+A dynamic model updates the trend as observations arrive. The standard
+models fix the Theta parameter at 2. The optimised models estimate it.
+
+| Trend | Fixed theta | Estimated theta |
+|:------|:------------|:----------------|
+| Static | `stm()` | `otm()` |
+| Dynamic | `dstm()` | `dotm()` |
+
+Start with STM as a baseline and DOTM as a flexible alternative. Set a
+seed for the simulated intervals. We request 80% intervals so we can check
+how often they contain the held-out counts.
+
+```{r candidates}
+set.seed(12345)
+base <- stm(train, h = h, level = 80, s_test = TRUE)
+raw <- dotm(train, h = h, level = 80, s_test = TRUE)
+coef(raw)
+raw$convergence
+```
+
+A large estimated theta may have little effect on forecasts because the
+weight `1 - 1/theta` approaches one. A nonzero convergence code warrants
+inspection. Check `raw$message` and consider a larger `control$maxit`.
+
+## Let AICc choose between the dynamic models
+
+`auto.theta()` compares DSTM and DOTM by default. Its selection table
+shows whether estimating theta improves the training fit enough to offset
+the additional penalty. The test observations play no part in this choice.
+
+```{r selection}
+automatic <- auto.theta(train, h = h, level = 80, s_test = TRUE)
+automatic$selected
+automatic$selection
+```
+
+Use `models = c("stm", "otm")` to compare static models. With
+`models = "all"`, the scores are approximate because static models are
+fitted on all observations but scored from observation three to match
+the dynamic models. See `?auto.theta` for details.
+
+## Stabilise seasonal variation
+
+Keep DOTM fixed to isolate the effect of the transformation. Automatic
+selection chooses a power between 0 and 1 and sets values below 0.01 to
+zero. Zero gives a log transformation for positive observations.
+
+```{r power, fig.width=7, fig.height=3.5, fig.alt="Autocorrelations of original-scale DOTM residuals by lag."}
+power <- dotm(train, h = h, level = 80, s_test = TRUE, lambda = "auto")
+power$lambda
+power$convergence
+power$tests
+acf(residuals(power), main = "Residuals on the passenger scale")
+```
+
+The tests report p-values for nonlinearity in the adjusted training
+series and normality of the working errors. The plotted residuals are
+observed minus fitted counts on the original scale. Inspect their
+autocorrelation for patterns that the fit may have missed.
+
+## Combine forecasts from bootstrap histories
+
+Bagging refits the model on the observed history and resampled versions
+of it. Here ten histories each contribute 1,000 simulated paths. The
+default is 100 histories. All fits share the power chosen on the original
+training sample.
+
+```{r bagging}
+set.seed(42)
+bag <- bagged_dotm(train, h = h, level = 80, s_test = TRUE,
+                   lambda = "auto", num_bootstrap = 10)
+table(bag$bootstrap$convergence)
+head(cbind(mean = bag$mean, median = bag$median))
+```
+
+Components with nonzero codes still contribute to the pooled distribution.
+Inspect `bag$bootstrap` before interpreting the results. Its pooled paths
+give two point summaries. The median targets absolute error and the mean
+targets squared error. With an asymmetric distribution the two can differ.
+
+## Evaluate the same 24 months
+
+Use mean absolute error (MAE) to compare points. For the intervals,
+compare coverage, mean width and mean scaled interval score (MSIS).
+Lower MSIS rewards narrower intervals and penalises missed observations
+according to their distance from the interval. The two bagging summaries
+share the same intervals.
+
+```{r evaluation}
+score <- function(m, point = m$mean) {
+  lo <- m$lower[, 1]
+  hi <- m$upper[, 1]
+  c(MAE = mean(abs(actual - point)),
+    coverage = mean(actual >= lo & actual <= hi),
+    width = mean(hi - lo),
+    MSIS = PI_eval(train, actual, lo, hi, name = "MSIS", alpha = .2))
+}
+round(rbind(STM = score(base), DOTM = score(raw), Auto = score(automatic),
+            BoxCox = score(power), BagMean = score(bag),
+            BagMedian = score(bag, bag$median)), 3)
+```
+
+```{r holdout, fig.width=7, fig.height=4, fig.alt="DOTM forecasts and 80 percent prediction intervals compared with actual passenger counts in 1959 and 1960."}
+plot(power, xlim = c(1956, 1961),
+     ylim = range(window(train, start = 1956), actual, power$lower, power$upper),
+     xlab = "Year", ylab = "Passengers (thousands)")
+points(actual, pch = 16, col = "#B34800")
+```
+
+The orange points are the held-out observations. Each month changes
+coverage by about four percentage points. One test period gives limited
+evidence about performance at other forecast origins. See
+`vignette("forecast-integration", package = "forecTheta")` for rolling
+evaluation.
+
+## Forecast beyond 1960
+
+For illustration, refit the transformed DOTM with all observations.
+Changing the horizon then reuses the fitted states. A simulated path
+represents one possible continuation of the series.
+
+```{r future}
+final <- dotm(AirPassengers, lambda = "auto", h = 6)
+forecast::forecast(final, h = 12, level = 90)
+simulate(final, nsim = 12, seed = 7)
+generics::tidy(final)
+generics::glance(final)
+head(generics::augment(final))
+```

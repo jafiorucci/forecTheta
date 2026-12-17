@@ -1,3 +1,19 @@
+Version 3.2.1 (17 Dec 2026)
+
+  * Rename forecast-workflow to getting-started and illustrate automatic
+    selection, Box-Cox transformation and bagged mean and median forecasts.
+  * Add forecast-integration with residual diagnostics, comparisons with
+    ETS and ARIMA, graphical forecasts and rolling-origin evaluation.
+  * Show selection by key with TD_auto_theta() in the tidyverts vignette
+    and link all three guides from the README.
+  * Move the shared Theta state recursion for estimation, forecasting
+    and simulation to C. Keep the public interfaces and use R's random
+    number generator in the same order as in 3.2.0.
+  * Retain the R implementation in the test suite to check fitted values,
+    terminal states, simulated paths and random number generation.
+  * Source installations now require a C toolchain. A compatible binary
+    package can be installed without compiling locally.
+
 Version 3.2.0 (17 Dec 2026)
 
   * Add auto.theta() to select between DSTM and DOTM by AICc by default.

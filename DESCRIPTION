@@ -1,7 +1,8 @@
 Package: forecTheta
 Type: Package
 Title: Forecasting Time Series by Theta Models
-Version: 3.2.0
+Version: 3.2.1
+NeedsCompilation: yes
 Maintainer: Jose Augusto Fiorucci <jafiorucci@gmail.com>
 Description: Routines for forecasting univariate time series using Theta Models.
 License: GPL (>= 2)
@@ -13,6 +14,6 @@ URL: https://github.com/jafiorucci/forecTheta
 BugReports: https://github.com/jafiorucci/forecTheta/issues
 RoxygenNote: 7.3.2
 Suggests: testthat (>= 3.0.0), knitr, rmarkdown, Mcomp,
-    tsibble, fabletools (>= 0.6.1), distributional (>= 0.5.0), fable
+    tsibble, fabletools (>= 0.6.1), distributional (>= 0.5.0), fable, ggplot2
 VignetteBuilder: knitr
 Config/testthat/edition: 3
