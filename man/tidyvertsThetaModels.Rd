@@ -94,6 +94,7 @@ forecasting to reproduce the distributions. The intervals use normal
 quantiles on the modelling scale and can differ slightly from the
 empirical intervals of the traditional functions.
 
+With \code{lambda = "auto"}, estimates below 0.01 are set to zero.
 With \code{lambda = 0}, positive data give lognormal forecasts with
 strictly positive interval bounds. Positive powers use the signed
 inverse of \code{\link[forecast]{BoxCox}} and can produce negative values.

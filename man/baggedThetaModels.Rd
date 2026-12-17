@@ -62,7 +62,9 @@ bagged_stm(y, h=5, level=c(80,90,95), num_bootstrap = 100, bs_bootstrap = NULL,
     This controls model fitting separately from bootstrap preprocessing.}
   \item{lambda}{Box-Cox power for model fitting. Use \code{NULL} for no
     transformation, \code{0} for logs of positive values or \code{"auto"}
-    to select a power in each fit.}
+    to select one power between zero and one on the original training
+    series for all fits. Automatic estimates below 0.01 are set to zero.
+    Explicit powers are unchanged.}
   \item{par_ini}{Common starting values for all histories. Supply
     \code{c(ell0, alpha)} for STM or DSTM and \code{c(ell0, alpha, theta)}
     for OTM or DOTM. The default level is half the original first observation

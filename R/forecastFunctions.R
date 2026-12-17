@@ -91,7 +91,6 @@ twoTL <- function(y, h, level, s_type, s_test, par_ini, estimation, lower, upper
   n <- length(y)
   fq <- frequency(y)
   if (!is.null(lambda)) {
-    if (lambda == "auto") lambda <- BoxCox.lambda(y, lower=0, upper=1)
     if (lambda < 0)
       warning("Negative lambda can produce undefined forecasts and intervals. Consider lambda = 0.",
               call.=FALSE)
@@ -240,6 +239,7 @@ dotm <- function(y, h=5, level=c(80,90,95),
                  lower=c(-1e+10, 0.1, 1.0), upper=c(1e+10, 0.99, 1e+10),
                  opt.method="Nelder-Mead", xreg=NULL, s=NULL, control=list()){
 
+  lambda <- theta_lambda(y, lambda)
   if (missing(par_ini) && !is.null(lambda)) par_ini[1] <- initial_level(y, lambda)
   out =  twoTL( y=y, h=h, level=level,
                 s_type=s_type, s_test=s_test, par_ini=par_ini,
@@ -258,6 +258,7 @@ dstm <- function(y, h=5, level=c(80,90,95),
                  opt.method="Nelder-Mead", xreg=NULL,
                  s=NULL, control=list()){
 
+  lambda <- theta_lambda(y, lambda)
   if (missing(par_ini) && !is.null(lambda)) par_ini[1] <- initial_level(y, lambda)
   out =  twoTL( y=y, h=h, level=level,
                 s_type=s_type, s_test=s_test,
@@ -277,6 +278,7 @@ otm <- function(y, h=5, level=c(80,90,95),
                 lower=c(-1e+10, 0.1, 1.0), upper=c(1e+10, 0.99, 1e+10),
                 opt.method="Nelder-Mead", xreg=NULL, s=NULL, control=list()){
 
+  lambda <- theta_lambda(y, lambda)
   if (missing(par_ini) && !is.null(lambda)) par_ini[1] <- initial_level(y, lambda)
   out = twoTL( y=y, h=h, level=level,
                s_type=s_type, s_test=s_test,
@@ -295,6 +297,7 @@ stm <- function(y, h=5, level=c(80,90,95),
                 lower=c(-1e+10, 0.1), upper=c(1e+10, 0.99),
                 opt.method="Nelder-Mead", xreg=NULL, s=NULL, control=list()){
 
+  lambda <- theta_lambda(y, lambda)
   if (missing(par_ini) && !is.null(lambda)) par_ini[1] <- initial_level(y, lambda)
   out = twoTL( y=y, h=h, level=level,
                s_type=s_type, s_test=s_test,
@@ -333,6 +336,7 @@ theta_bagged_paths <- function(states, h, future=NULL) {
 # h=NULL defers all simulation until forecast() in the tidyverts interface.
 theta_bagged_fit <- function(y, fn, args, h=NULL, level=NULL) {
   B <- if (is.null(args$num_bootstrap)) 100L else args$num_bootstrap
+  args$lambda <- theta_lambda(y, args$lambda)
   histories <- theta_bootstrap(y, B, args$bs_bootstrap)
   args$num_bootstrap <- args$bs_bootstrap <- NULL
   standard <- identical(fn, stm) || identical(fn, dstm)

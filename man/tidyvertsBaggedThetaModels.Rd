@@ -23,7 +23,9 @@ TD_bagged_dotm(formula, ...)
     \code{bs_bootstrap}, \code{lambda} and \code{control}. Use
     \code{period} to override the seasonal period inferred from the index.
     Supply \code{h} or \code{new_data} to \code{forecast()} and interval
-    levels to \code{hilo()}. Negative Box-Cox powers are unsupported.}
+    levels to \code{hilo()}. Negative Box-Cox powers are unsupported.
+    With \code{lambda = "auto"}, each series shares one power across
+    its bootstrap fits. Estimates below 0.01 are set to zero.}
 }
 \details{
 With \eqn{B} histories, component 1 uses the observed series and the

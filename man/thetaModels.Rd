@@ -60,7 +60,8 @@ stheta(y, h=5, s_type="multiplicative", s_test="default", s=NULL)
   \item{lambda}{Box-Cox power applied before seasonal adjustment.
     \code{NULL} leaves the scale unchanged. For positive data with increasing
     variability, try \code{0} (logarithm) or \code{"auto"} (a power selected
-    between zero and one). Avoid multiplicative adjustment if transformed
+    between zero and one). Automatic estimates below 0.01 are set to zero.
+    Explicit powers are unchanged. Avoid multiplicative adjustment if transformed
     values are zero or negative. Negative powers can produce undefined
     forecasts and intervals. Use \code{lambda = 0} for strictly positive
     interval bounds with positive data.}

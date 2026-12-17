@@ -83,7 +83,12 @@ augment.thetaModel <- function(x, ...) {
                  .fitted=as.numeric(x$fitted),.resid=as.numeric(x$residuals))
 }
 
+theta_lambda <- function(y, lambda) {
+  if (!identical(lambda, "auto")) return(lambda)
+  power <- BoxCox.lambda(y, lower=0, upper=1)
+  if (power < 0.01) 0 else power
+}
+
 initial_level <- function(y, lambda) {
-  power <- if (identical(lambda, "auto")) BoxCox.lambda(y, lower=0, upper=1) else lambda
-  as.numeric(BoxCox(y[1], power))/2
+  as.numeric(BoxCox(y[1], lambda))/2
 }
