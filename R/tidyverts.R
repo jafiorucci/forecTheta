@@ -22,7 +22,7 @@ td_definition <- function(.method, .formula, .caller, ..., period=NULL) {
                dotm=dotm, auto.theta=auto.theta)
   allowed <- setdiff(names(formals(stm)), c("y", "h", "level", "xreg"))
   if (identical(fn, auto.theta)) allowed <- c(allowed, "models", "ic", "retry")
-  if (bagged) allowed <- c(setdiff(allowed, "s"), "num_bootstrap", "bs_bootstrap")
+  if (bagged) allowed <- c(setdiff(allowed, "s"), "num_bootstrap", "bs_bootstrap", "bs_method")
   if (length(args) && (is.null(names(args)) || any(!names(args) %in% allowed)))
     stop("Use named model options, formula regressors and forecast(h = ...) or new_data.")
   k <- args$lambda

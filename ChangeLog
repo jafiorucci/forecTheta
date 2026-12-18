@@ -1,3 +1,18 @@
+Version 3.2.2 (18 Dec 2026)
+
+  * Switch from multiplicative to additive seasonal adjustment for
+    non-positive working data or non-finite seasonal factors or factors
+    below 0.01. Check each bootstrap history independently.
+  * Add bs_method to bagged Theta models and their tidyverts interfaces.
+    On positive series, "auto" uses log resampling for multiplicative
+    seasonal adjustment and "log" always uses it. "default" calls
+    bld.mbb.bootstrap directly. Centre the log series at its mean to avoid
+    a second power transformation. Add an AirPassengers example.
+  * Simulate all bagged components with the innovation standard deviation
+    of the original fit, retaining each component's own fitted parameters.
+  * Estimate the simulation standard deviation from all one-step errors
+    for STM and OTM. DSTM and DOTM still start at observation three.
+
 Version 3.2.1 (17 Dec 2026)
 
   * Rename forecast-workflow to getting-started and illustrate automatic

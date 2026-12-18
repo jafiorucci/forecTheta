@@ -25,10 +25,11 @@ test_that("pooled paths reproduce the traditional bagged forecasts", {
     td <- get(paste0("TD_bagged_",m))
     for (k in list(NULL, 0, "auto")) {
       set.seed(42)
-      base <- fn(AirPassengers,h=4,lambda=k,num_bootstrap=3,bs_bootstrap=6)
+      method <- if (is.null(k)) "default" else "auto"
+      base <- fn(AirPassengers,h=4,lambda=k,num_bootstrap=3,bs_bootstrap=6,bs_method=method)
       set.seed(42)
       models <- fabletools::model(d,a=td(value,lambda=k,num_bootstrap=3,
-                                         bs_bootstrap=6),.safely=FALSE)
+                                         bs_bootstrap=6,bs_method=method),.safely=FALSE)
       fc <- fabletools::forecast(models,h=4,
         point_forecast=list(.mean=mean,.median=stats::median))
       expect_equal(fc$.mean,as.numeric(base$mean))

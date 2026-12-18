@@ -52,7 +52,10 @@ stheta(y, h=5, s_type="multiplicative", s_test="default", s=NULL)
     OTM, DSTM and DOTM.}
   \item{s_type}{Use \code{"additive"} for stable seasonal amplitudes,
     \code{"multiplicative"} for proportional changes in positive data, or
-    \code{"stl"} for evolving seasonality. Forecasts repeat the last cycle.}
+    \code{"stl"} for evolving seasonality. Forecasts repeat the last cycle.
+    Multiplicative adjustment switches to additive if any working-scale
+    observation is non-positive or any seasonal factor is non-finite or
+    below 0.01.}
   \item{s_test}{Use \code{"default"} for the seasonal autocorrelation test or
     \code{"unit_root"} when persistence could mimic seasonality. Use
     \code{TRUE} to force decomposition where feasible and \code{FALSE} to
@@ -61,8 +64,7 @@ stheta(y, h=5, s_type="multiplicative", s_test="default", s=NULL)
     \code{NULL} leaves the scale unchanged. For positive data with increasing
     variability, try \code{0} (logarithm) or \code{"auto"} (a power selected
     between zero and one). Automatic estimates below 0.01 are set to zero.
-    Explicit powers are unchanged. Avoid multiplicative adjustment if transformed
-    values are zero or negative. Negative powers can produce undefined
+    Explicit powers are unchanged. Negative powers can produce undefined
     forecasts and intervals. Use \code{lambda = 0} for strictly positive
     interval bounds with positive data.}
   \item{par_ini}{Starting values in the order \code{c(ell0, alpha)} for STM
@@ -93,6 +95,10 @@ stheta(y, h=5, s_type="multiplicative", s_test="default", s=NULL)
 
 }
 \details{
+Simulations use the sample standard deviation of the one-step errors on
+the fitting scale, starting at observation one for STM and OTM and at
+observation three for DSTM and DOTM.
+
 STM and DSTM fix \eqn{\theta = 2}. The returned coefficients include this
 fixed value, but it is excluded from optimisation and the parameter count
 for information criteria. OTM and DOTM estimate \eqn{\theta} by default.

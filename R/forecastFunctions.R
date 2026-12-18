@@ -80,6 +80,19 @@ theta_season <- function(y, s_type) {
   if (s_type == "stl") mstl(y)[,3] else decompose(y, type=s_type)$seasonal
 }
 
+# Check divisors on the fitting scale, independently for each history.
+theta_decomposition <- function(y, s_type) {
+  type <- match.arg(s_type, c("additive", "multiplicative", "stl"))
+  if (type == "multiplicative" && any(y <= 0)) type <- "additive"
+  season <- theta_season(y, type)
+  if (type == "multiplicative" && any(!is.finite(season) | season < 0.01)) {
+    type <- "additive"
+    season <- theta_season(y, type)
+  }
+  list(type=type, season=season,
+       adjusted=if (type == "multiplicative") y/season else y-season)
+}
+
 # Simulate on the fitting scale and restore quantiles before returning.
 theta_intervals <- function(out, level, draws) {
   state <- out$states[[1]]
@@ -141,9 +154,10 @@ twoTL <- function(y, h, level, s_type, s_test, par_ini, estimation, lower, upper
   season <- NULL
   if (fq < 3) s_type <- "None"
   if (seasonal_test(y, s_test)) {
-    s_type <- match.arg(s_type, c("additive", "multiplicative", "stl"))
-    season <- theta_season(y, s_type)
-    y <- if (s_type == "multiplicative") y/season else y-season
+    dec <- theta_decomposition(y, s_type)
+    s_type <- dec$type
+    season <- dec$season
+    y <- dec$adjusted
   }
   nonlinear <- terasvirta.test(y)$p.value
   # The static trend is fitted before removing the regression contribution.
@@ -185,7 +199,7 @@ twoTL <- function(y, h, level, s_type, s_test, par_ini, estimation, lower, upper
   errors <- y - fitted$mu
   normality <- shapiro.test(errors[tail(3:n, 4999)])$p.value
   state <- fitted$state
-  state$sd <- sd(errors[3:n])
+  state$sd <- sd(errors[scored])
   state$beta <- par[-(1:3)]
   state["future"] <- list(if (!is.null(xreg)) xreg[-seq_len(n), , drop=FALSE])
 
@@ -326,14 +340,33 @@ stm <- function(y, h=5, level=c(80,90,95),
 
 ############ Bagged Models #####################################################
 # One history is always the observed series. All components have equal weight.
-theta_bootstrap <- function(y, B, block) {
+theta_bootstrap <- function(y, B, block, bs_method=NULL, lambda=NULL,
+                            s_type="multiplicative", s_test="default") {
+  method <- match.arg(bs_method, c("auto", "default", "log"))
   theta_horizon(B)
   if (B == 1L) return(list(y))
   if (!is.null(block)) {
     theta_horizon(block)
     if (block > length(y)) stop("Block size exceeds series length.")
   }
-  bld.mbb.bootstrap(y, num=B, block_size=block)
+  use_log <- method == "log"
+  if (method == "auto" && all(y > 0)) {
+    if (is.null(s_test)) s_test <- "default"
+    if (is.null(s_type)) s_type <- "multiplicative"
+    working <- if (is.null(lambda)) y else BoxCox(y, lambda)
+    use_log <- seasonal_test(working, s_test) &&
+      theta_decomposition(working, s_type)$type == "multiplicative"
+  }
+  if (!use_log || any(y <= 0))
+    return(bld.mbb.bootstrap(y, num=B, block_size=block))
+
+  # Centring makes the minimum non-positive, preventing a second power transform.
+  z <- log(y)
+  offset <- mean(z)
+  histories <- bld.mbb.bootstrap(z-offset, num=B, block_size=block)
+  histories <- lapply(histories, function(x) exp(x+offset))
+  histories[[1]] <- y
+  histories
 }
 
 theta_draws <- function(B) max(ceiling(10000 / B), 2L)
@@ -347,8 +380,9 @@ theta_bagged_paths <- function(states, h, future=NULL) {
 theta_bagged_fit <- function(y, fn, args, h=NULL, level=NULL) {
   B <- if (is.null(args$num_bootstrap)) 100L else args$num_bootstrap
   args$lambda <- theta_lambda(y, args$lambda)
-  histories <- theta_bootstrap(y, B, args$bs_bootstrap)
-  args$num_bootstrap <- args$bs_bootstrap <- NULL
+  histories <- theta_bootstrap(y, B, args$bs_bootstrap, args$bs_method, args$lambda,
+                               args$s_type, args$s_test)
+  args$num_bootstrap <- args$bs_bootstrap <- args$bs_method <- NULL
   standard <- identical(fn, stm) || identical(fn, dstm)
   if (is.null(args$par_ini)) {
     ell <- if (is.null(args$lambda)) y[1]/2 else initial_level(y, args$lambda)
@@ -366,6 +400,8 @@ theta_bagged_fit <- function(y, fn, args, h=NULL, level=NULL) {
                             level=if (single) level else NULL), args))
     if (i == 1L) out <- f
     states[[i]] <- f$states[[1]]
+    # Share only the innovation scale, including for deferred forecasts.
+    states[[i]]$sd <- states[[1]]$sd
     if (interleave) paths[[i]] <- theta_project(states[[i]], h, theta_draws(B))
     diagnostics[[i]] <- c(as.numeric(f$par), if (is.null(f$lambda)) NA_real_ else f$lambda,
                           f$convergence, unname(f$counts[1]))
@@ -402,8 +438,10 @@ bagged_dotm <- function(y, h=5, level=c(80,90,95), num_bootstrap=100,
                         bs_bootstrap=NULL, s_type="multiplicative", s_test="default",
                         lambda=NULL, par_ini=c(y[1]/2, 0.5, 2), estimation=TRUE,
                         lower=c(-1e+10, 0.1, 1.0), upper=c(1e+10, 0.99, 1e+10),
-                        opt.method="Nelder-Mead", control=list()) {
+                        opt.method="Nelder-Mead", control=list(),
+                        bs_method=c("auto", "default", "log")) {
   theta_bagged_fit(y, dotm, list(num_bootstrap=num_bootstrap, bs_bootstrap=bs_bootstrap,
+    bs_method=match.arg(bs_method),
     s_type=s_type, s_test=s_test, lambda=lambda, par_ini=if (!missing(par_ini)) par_ini,
     estimation=estimation, lower=lower, upper=upper, opt.method=opt.method, control=control),
     h=h, level=level)
@@ -413,8 +451,10 @@ bagged_dstm <- function(y, h=5, level=c(80,90,95), num_bootstrap=100,
                         bs_bootstrap=NULL, s_type="multiplicative", s_test="default",
                         lambda=NULL, par_ini=c(y[1]/2, 0.5), estimation=TRUE,
                         lower=c(-1e+10, 0.1), upper=c(1e+10, 0.99),
-                        opt.method="Nelder-Mead", control=list()) {
+                        opt.method="Nelder-Mead", control=list(),
+                        bs_method=c("auto", "default", "log")) {
   theta_bagged_fit(y, dstm, list(num_bootstrap=num_bootstrap, bs_bootstrap=bs_bootstrap,
+    bs_method=match.arg(bs_method),
     s_type=s_type, s_test=s_test, lambda=lambda, par_ini=if (!missing(par_ini)) par_ini,
     estimation=estimation, lower=lower, upper=upper, opt.method=opt.method, control=control),
     h=h, level=level)
@@ -424,8 +464,10 @@ bagged_otm <- function(y, h=5, level=c(80,90,95), num_bootstrap=100,
                         bs_bootstrap=NULL, s_type="multiplicative", s_test="default",
                         lambda=NULL, par_ini=c(y[1]/2, 0.5, 2), estimation=TRUE,
                         lower=c(-1e+10, 0.1, 1.0), upper=c(1e+10, 0.99, 1e+10),
-                        opt.method="Nelder-Mead", control=list()) {
+                        opt.method="Nelder-Mead", control=list(),
+                        bs_method=c("auto", "default", "log")) {
   theta_bagged_fit(y, otm, list(num_bootstrap=num_bootstrap, bs_bootstrap=bs_bootstrap,
+    bs_method=match.arg(bs_method),
     s_type=s_type, s_test=s_test, lambda=lambda, par_ini=if (!missing(par_ini)) par_ini,
     estimation=estimation, lower=lower, upper=upper, opt.method=opt.method, control=control),
     h=h, level=level)
@@ -435,8 +477,10 @@ bagged_stm <- function(y, h=5, level=c(80,90,95), num_bootstrap=100,
                         bs_bootstrap=NULL, s_type="multiplicative", s_test="default",
                         lambda=NULL, par_ini=c(y[1]/2, 0.5), estimation=TRUE,
                         lower=c(-1e+10, 0.1), upper=c(1e+10, 0.99),
-                        opt.method="Nelder-Mead", control=list()) {
+                        opt.method="Nelder-Mead", control=list(),
+                        bs_method=c("auto", "default", "log")) {
   theta_bagged_fit(y, stm, list(num_bootstrap=num_bootstrap, bs_bootstrap=bs_bootstrap,
+    bs_method=match.arg(bs_method),
     s_type=s_type, s_test=s_test, lambda=lambda, par_ini=if (!missing(par_ini)) par_ini,
     estimation=estimation, lower=lower, upper=upper, opt.method=opt.method, control=control),
     h=h, level=level)
@@ -660,22 +704,9 @@ stheta <- function (y, h=5, s_type="multiplicative", s_test="default", s=NULL)
 
 	if( run_s_decomp ){
 
-	  s_type = match.arg(arg=s_type, choices=c("additive","multiplicative","stl"))
-
-	  if( s_type == "multiplicative" ){
-	    y_decomp = decompose(y, type = "multiplicative")$seasonal
-	    y = y/y_decomp
-	  }
-
-	  if( s_type == "additive" ){
-	    y_decomp = decompose(y, type = "additive")$seasonal
-	    y = y- y_decomp
-	  }
-
-	  if( s_type == "stl" ){
-	    y_decomp = mstl(y)[,3]
-	    y = y - y_decomp
-	  }
+          dec <- theta_decomposition(y, s_type)
+          s_type <- dec$type
+          y <- dec$adjusted
 
 	}
 	########################################

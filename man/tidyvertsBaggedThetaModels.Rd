@@ -20,7 +20,7 @@ TD_bagged_dotm(formula, ...)
     supported. For a log transformation use \code{lambda = 0}.}
   \item{...}{Named fitting options of \code{\link{bagged_dotm}} or its
     counterpart, including \code{num_bootstrap} (default 100),
-    \code{bs_bootstrap}, \code{lambda} and \code{control}. Use
+    \code{bs_bootstrap}, \code{bs_method}, \code{lambda} and \code{control}. Use
     \code{period} to override the seasonal period inferred from the index.
     Supply \code{h} or \code{new_data} to \code{forecast()} and interval
     levels to \code{hilo()}. Negative Box-Cox powers are unsupported.
@@ -31,7 +31,8 @@ TD_bagged_dotm(formula, ...)
 With \eqn{B} histories, component 1 uses the observed series and the
 remaining components use block bootstrap histories. The models are fitted
 once. Each call to \code{forecast()} simulates new futures from the stored
-states. Set a seed before fitting and again before forecasting to reproduce
+states using the innovation standard deviation of the original fit for
+all histories. Set a seed before fitting and again before forecasting to reproduce
 both steps independently.
 
 For \eqn{B>1}, each component supplies \code{max(2, ceiling(10000 / B))}

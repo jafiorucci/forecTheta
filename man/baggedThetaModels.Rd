@@ -20,22 +20,26 @@ Standard Theta Model (Fiorucci et al, 2016).
 bagged_dotm(y, h=5, level=c(80,90,95), num_bootstrap = 100, bs_bootstrap = NULL,
   s_type="multiplicative", s_test="default", lambda=NULL,
   par_ini=c(y[1]/2, 0.5, 2),	estimation=TRUE, lower=c(-1e+10, 0.1, 1.0),
-  upper=c(1e+10, 0.99, 1e+10), opt.method="Nelder-Mead", control=list())
+  upper=c(1e+10, 0.99, 1e+10), opt.method="Nelder-Mead", control=list(),
+  bs_method=c("auto", "default", "log"))
 
 bagged_dstm(y, h=5, level=c(80,90,95), num_bootstrap = 100, bs_bootstrap = NULL,
   s_type="multiplicative", s_test="default", lambda=NULL, par_ini=c(y[1]/2, 0.5),
   estimation=TRUE, lower=c(-1e+10, 0.1), upper=c(1e+10, 0.99),
-  opt.method="Nelder-Mead", control=list())
+  opt.method="Nelder-Mead", control=list(),
+  bs_method=c("auto", "default", "log"))
 
 bagged_otm(y, h=5, level=c(80,90,95), num_bootstrap = 100, bs_bootstrap = NULL,
   s_type="multiplicative", s_test="default", lambda=NULL, par_ini=c(y[1]/2, 0.5, 2),
   estimation=TRUE, lower=c(-1e+10, 0.1, 1.0), upper=c(1e+10, 0.99, 1e+10),
-  opt.method="Nelder-Mead", control=list())
+  opt.method="Nelder-Mead", control=list(),
+  bs_method=c("auto", "default", "log"))
 
 bagged_stm(y, h=5, level=c(80,90,95), num_bootstrap = 100, bs_bootstrap = NULL,
   s_type="multiplicative", s_test="default", lambda=NULL, par_ini=c(y[1]/2, 0.5),
   estimation=TRUE, lower=c(-1e+10, 0.1), upper=c(1e+10, 0.99),
-  opt.method="Nelder-Mead", control=list())
+  opt.method="Nelder-Mead", control=list(),
+  bs_method=c("auto", "default", "log"))
 }
 
 \arguments{
@@ -54,9 +58,15 @@ bagged_stm(y, h=5, level=c(80,90,95), num_bootstrap = 100, bs_bootstrap = NULL,
     the default in \code{\link[forecast]{bld.mbb.bootstrap}}. Longer blocks
     retain longer runs of residuals but offer fewer distinct blocks.
     Compare candidate lengths on validation data. Ignored for one history.}
+  \item{bs_method}{For strictly positive histories, \code{"auto"} resamples
+    on the log scale when the original fit uses multiplicative seasonal
+    adjustment. Use \code{"log"} for all positive histories.
+    Otherwise, or with \code{"default"}, use
+    \code{\link[forecast]{bld.mbb.bootstrap}} directly.}
   \item{s_type}{Choose \code{"additive"} for stable seasonal swings,
     \code{"multiplicative"} for proportional swings in positive series,
-    or \code{"stl"} for evolving seasonality.}
+    or \code{"stl"} for evolving seasonality. Each history uses the
+    multiplicative safeguards described in \code{\link{dotm}}.}
   \item{s_test}{Apply \code{"default"} or \code{"unit_root"} to each history.
     Use \code{TRUE} to force feasible adjustment or \code{FALSE} to skip it.
     This controls model fitting separately from bootstrap preprocessing.}
@@ -86,7 +96,13 @@ Each component of \code{bagged_stm} and \code{bagged_dstm} fixes
 when estimation is enabled.
 
 For \eqn{B > 1} histories, the bootstrap retains the observed series and
-generates \eqn{B-1} alternatives. Each fit contributes
+generates \eqn{B-1} alternatives. Log resampling subtracts the mean of the
+log series to avoid a second power transformation, then reverses
+both steps before fitting. The model power \code{lambda} is separate.
+
+Simulations use the innovation standard deviation from the original fit
+for all components, even when seasonal adjustments differ. Each fit retains
+its own parameters, states and seasonal factors. Each fit contributes
 \code{max(2, ceiling(10000 / B))} simulated paths. At each horizon, the
 mean, median and interval quantiles use the pooled paths on the original
 scale. Increasing \eqn{B} requires more fits. Compare accuracy and runtime
@@ -137,6 +153,11 @@ y = ts(x, frequency=33)
 out <- bagged_dotm(y, h=50, s_type='additive', num_bootstrap = 5)
 summary(out)
 plot(out)
+
+# AirPassengers has proportional seasonal swings. Here "auto" uses "log".
+set.seed(42)
+air <- bagged_dotm(AirPassengers, h = 12, bs_method = "log", num_bootstrap = 20)
+plot(air)
 
 # Compare DOTM and Bagged DOTM on the last 12 observations
 train <- window(AirPassengers, end = c(1959, 12))
